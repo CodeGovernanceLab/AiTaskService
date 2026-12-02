@@ -1,0 +1,120 @@
+{
+  "name": "CONFIGURE_WORKER_NAME",
+  "main": "dist/worker.mjs",
+  "compatibility_date": "2026-07-30",
+  "compatibility_flags": [
+    "global_fetch_strictly_public"
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": false
+    }
+  },
+  "vars": {
+    "ORGANIZATION": "quant",
+    "ORGANIZATION_ID": "Quant",
+    "PUBLIC_ORIGIN": "https://tasks.example.test",
+    "PROJECT_ID": "CONFIGURE_EXISTING_PROJECT",
+    "TASK_STORE_NAME": "CONFIGURE_STORE_NAME",
+    "AUTH_CLIENTS": {},
+    "ADMISSIONS_JSON": "[]",
+    "PROJECT_CONTEXTS": {},
+    "PROJECT_POLICIES": {},
+    "AGENT_PROVIDERS": {
+      "clauderoutine": {
+        "type": "claude_routine",
+        "enabled": true,
+        "url": "https://api.anthropic.com/v1/claude_code/routines/trig_CONFIGURE/fire",
+        "key_env": "AI_SERVICE_CLAUDE_ROUTINE_KEY"
+      },
+      "claudeduet": {
+        "type": "claudeduet",
+        "enabled": true,
+        "capabilities": {
+          "image_input": false
+        }
+      },
+      "spark": {
+        "type": "gemini_spark",
+        "enabled": false,
+        "capabilities": {
+          "image_input": false
+        }
+      },
+      "muse": {
+        "type": "muse",
+        "enabled": false
+      },
+      "grokbot": {
+        "type": "grok_webhook",
+        "enabled": false
+      },
+      "dot": {
+        "type": "dot_events",
+        "enabled": false
+      }
+    },
+    "API_PROVIDERS": {
+      "openai": {
+        "type": "openai_api",
+        "enabled": false,
+        "api_usage_authorized": false,
+        "model": "CONFIGURE_APPROVED_OPENAI_MODEL",
+        "key_env": "AI_SERVICE_OPENAI_API_KEY",
+        "max_output_tokens": 4096,
+        "timeout_seconds": 90
+      },
+      "claude": {
+        "type": "anthropic_api",
+        "enabled": false,
+        "api_usage_authorized": false,
+        "model": "CONFIGURE_APPROVED_ANTHROPIC_MODEL",
+        "key_env": "AI_SERVICE_ANTHROPIC_API_KEY",
+        "max_output_tokens": 4096,
+        "timeout_seconds": 90
+      },
+      "gemini": {
+        "type": "gemini_api",
+        "enabled": false,
+        "model": "CONFIGURE_APPROVED_EXACT_MODEL",
+        "key_env": "AI_SERVICE_GEMINI_API_KEY",
+        "api_usage_authorized": false,
+        "max_output_tokens": 1024,
+        "timeout_seconds": 60
+      }
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "CONFIGURE_NAMESPACE_ID"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TASK_STATE",
+        "class_name": "PersonalTaskStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "PersonalTaskStore"
+      ]
+    }
+  ],
+  "services": [
+    {
+      "binding": "TASK_SERVICE",
+      "service": "CONFIGURE_WORKER_NAME",
+      "entrypoint": "TaskService"
+    }
+  ],
+  "no_bundle": true
+}

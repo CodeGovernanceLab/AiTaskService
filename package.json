@@ -1,0 +1,28 @@
+{
+  "name": "@codegovernancelab/ai-task-service",
+  "version": "2.0.15",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node test/oauth-ttl.mjs && node --test test/task-metadata.mjs && node --test test/routing.mjs && node --test test/request-schema.mjs && node test/delivery-log.mjs && node test/completion-webhooks.mjs && node test/native.mjs && node test/native.mjs --pigbibi && node test/workload-cache.mjs && node --test test/subscription-grants.mjs",
+    "deploy": "echo \"Build first; deploy with explicit wrangler --config private path as documented\" && exit 1"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.4",
+    "@hyperjump/browser": "1.6.0",
+    "@hyperjump/json-schema": "1.18.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260730.0"
+  },
+  "description": "Shared Cloudflare Workers AI task service core (OAuth, Durable Object task store, routing, webhooks, and agent adapters).",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./worker": "./src/worker.mjs",
+    "./auth": "./src/auth.mjs",
+    "./state": "./src/state.mjs",
+    "./task-service": "./src/task-service.mjs"
+  }
+}
