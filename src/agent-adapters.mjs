@@ -139,6 +139,29 @@ const AGENT_ADAPTERS = Object.freeze(Object.assign(Object.create(null), {
     capabilities: (item) => ({image_input: item.capabilities?.image_input === true, write_needs_human: false}),
     acceptance: 'workflow_dispatched',
   },
+  cloudflare_workflow: {
+    supportsEventSubscription: false,
+    deliveryMode: () => 'cloudflare_workflow',
+    readiness: (_name, item, {env}) => {
+      if (item.enabled !== true) return [false, 'disabled'];
+      const binding = typeof item.binding === 'string' && ENV_KEY.test(item.binding) ? item.binding : 'OPENCODE_WORKFLOW';
+      if (typeof env?.[binding]?.create !== 'function') return [false, 'missing_workflow_binding'];
+      if (typeof item.key_env !== 'string' || !ENV_KEY.test(item.key_env) || !env[item.key_env]) {
+        return [false, 'missing_credential'];
+      }
+      if (Object.hasOwn(item, 'base_url')) {
+        try {
+          const parsed = new URL(callbackURL(item.base_url));
+          if (parsed.search) return [false, 'invalid_trigger'];
+        } catch {
+          return [false, 'invalid_trigger'];
+        }
+      }
+      return [true, 'ready'];
+    },
+    capabilities: (item) => ({image_input: item.capabilities?.image_input === true, write_needs_human: false}),
+    acceptance: 'workflow_started',
+  },
   claudeduet: {
     supportsEventSubscription: false,
     deliveryMode: () => 'pull_poll',
@@ -178,17 +201,34 @@ export function usesEventSubscription(env, name) {
 
 export function usesOutboundTrigger(env, name) {
   const mode = agentDeliveryMode(env, name);
-  return mode === 'webhook_trigger' || mode === 'claude_routine' || mode === 'github_dispatch';
+  return mode === 'webhook_trigger' || mode === 'claude_routine' || mode === 'github_dispatch' || mode === 'cloudflare_workflow';
 }
 
 export function validateAgentTrigger(env, name) {
   const item = env?.AGENT_PROVIDERS?.[name];
   const mode = agentDeliveryMode(env, name);
   if (!item || item.enabled !== true ||
-      (mode !== 'webhook_trigger' && mode !== 'claude_routine' && mode !== 'github_dispatch')) {
+      (mode !== 'webhook_trigger' && mode !== 'claude_routine' && mode !== 'github_dispatch' && mode !== 'cloudflare_workflow')) {
     rejected();
   }
   if (typeof item.key_env !== 'string' || !ENV_KEY.test(item.key_env)) rejected();
+  const key = env[item.key_env];
+  if (typeof key !== 'string' || !key || /[\r\n]/.test(key)) rejected();
+  if (mode === 'cloudflare_workflow') {
+    const binding = Object.hasOwn(item, 'binding') ? item.binding : 'OPENCODE_WORKFLOW';
+    if (typeof binding !== 'string' || !ENV_KEY.test(binding) || typeof env?.[binding]?.create !== 'function') {
+      rejected();
+    }
+    if (Object.hasOwn(item, 'base_url')) {
+      try {
+        const parsed = new URL(callbackURL(item.base_url));
+        if (parsed.search) rejected();
+      } catch {
+        rejected();
+      }
+    }
+    return {mode, type: item.type, binding, key};
+  }
   let url;
   try {
     url = new URL(callbackURL(item.url));
@@ -210,8 +250,6 @@ export function validateAgentTrigger(env, name) {
       ref = checked;
     }
   }
-  const key = env[item.key_env];
-  if (typeof key !== 'string' || !key || /[\r\n]/.test(key)) rejected();
   return {mode, type: item.type, url: url.href, key, ref};
 }
 
@@ -308,6 +346,20 @@ function buildWakeRequest(config, envelope) {
 
 export async function wakeAgent(env, name, event, remainingSeconds = 30, _existingHandle = null) {
   const config = validateAgentTrigger(env, name);
+  if (config.mode === 'cloudflare_workflow') {
+    const instanceId = `t-${String(event.task_id).replace(/[^A-Za-z0-9_-]/g, '')}-r${event.revision ?? 1}`.slice(0, 64);
+    await env[config.binding].create({
+      id: instanceId,
+      params: {
+        task_id: event.task_id,
+        project: event.project,
+        provider: name,
+        revision: event.revision,
+        change: event.change,
+      },
+    });
+    return {task_id: event.task_id, acceptance: 'workflow_started', workflow_id: instanceId, model_verification: 'unavailable'};
+  }
   const envelope = {type: 'task.requested', ...event, resource: env.PUBLIC_ORIGIN + '/mcp'};
   const {headers, body, acceptance} = buildWakeRequest(config, envelope);
   const reply = await fetch(config.url, {

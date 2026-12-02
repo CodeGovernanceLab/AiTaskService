@@ -1,6 +1,7 @@
 import {configuration,createAuthApplication} from './auth.mjs';
 export {TaskService} from './task-service.mjs';
 export {QuantTaskStore as PersonalTaskStore} from './state.mjs';
+export {OpenCodeTaskWorkflow} from './opencode-workflow.mjs';
 // The application closes over server-controlled configuration only; all env reads
 // (clients, admissions, GitHub login) still happen per request inside its handlers.
 // Rebuild only when the configuration inputs themselves change.

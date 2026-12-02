@@ -8,7 +8,7 @@ const CONCRETE_MODES=new Set(['api','agent','sync','async']);
 const normalizeMode=mode=>mode==='sync'?'api':mode==='async'?'agent':mode;
 const DEFAULT_MODE_BY_TIER={simple:'api',standard:'api',complex:'agent'};
 const API_PROVIDER_TYPES=new Set(['gemini_api','openai_api','anthropic_api','chatgpt_plan_oauth','opencode_go']);
-const AGENT_PROVIDER_TYPES=new Set(['muse','dot_events','grok_webhook','claude_routine','claudeduet','gemini_spark','github_dispatch']);
+const AGENT_PROVIDER_TYPES=new Set(['muse','dot_events','grok_webhook','claude_routine','claudeduet','gemini_spark','github_dispatch','cloudflare_workflow']);
 const EFFORTS=new Set(['low','medium','high']);
 const PROVIDER=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const REGISTRY_ID=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/;

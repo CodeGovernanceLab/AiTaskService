@@ -6,6 +6,7 @@ import {valueOf} from '../src/canonical.mjs';
 import {loadProjectPolicies} from '../src/policies.mjs';
 import {resolveTaskSubmission} from '../src/task-admission.mjs';
 import {agentCapabilities,agentDeliveryMode,agentReadiness,claimTimeoutSeconds,eventSubscriptionProviders,pollConfiguration,supportsEventSubscriptionType,usesOutboundTrigger,usesPullPoll,validateAgentProviders,validateAgentTrigger,wakeAgent} from '../src/agent-adapters.mjs';
+import {runOpenCodeWorkflowTask} from '../src/opencode-workflow-core.mjs';
 import {configuredProviderMode,decideRoute,maskProject,providerReadiness,requestHasImage,resolveComplexity,resolveScenarioMode,validateRoutingConfig} from '../src/routing.mjs';
 
 // Quant-shaped fixtures (not Personal example_* / gemini-text catalogs).
@@ -848,4 +849,104 @@ test('routing accepts sync and async execution mode aliases alongside auto scena
   });
   assert.equal(autoComplex.provider, 'opencode');
   assert.equal(autoComplex.mode, 'agent');
+});
+
+test('cloudflare_workflow adapter triggers internal workflow and runs OpenCode Go loop with 429 fallback and schema repair', async () => {
+  const created = [];
+  const committed = [];
+  const claimed = [];
+  const origFetch = globalThis.fetch;
+  let apiCalls = 0;
+  globalThis.fetch = async () => {
+    apiCalls++;
+    if (apiCalls === 1) return new Response('{"error":"rate_limited"}', {status: 429});
+    if (apiCalls === 2) {
+      return new Response(JSON.stringify({
+        model: 'qwen3-coder',
+        choices: [{finish_reason: 'stop', message: {content: '{"summary":"missing score"}'}}],
+      }), {status: 200});
+    }
+    return new Response(JSON.stringify({
+      model: 'qwen3-coder',
+      choices: [{finish_reason: 'stop', message: {content: '{"summary":"ok","score":9}'}}],
+    }), {status: 200});
+  };
+  try {
+    const schema = {
+      type: 'object',
+      properties: {summary: {type: 'string'}, score: {type: 'integer'}},
+      required: ['summary', 'score'],
+      additionalProperties: false,
+    };
+    const snap = {
+      status: 'running',
+      revision: 1,
+      request_json: JSON.stringify({
+        model: 'glm-5.3',
+        reasoning_effort: 'high',
+        objective: 'Analyze synthetic payload',
+        materials: [{data: 1}],
+        output_schema: schema,
+      }),
+      messages: [],
+    };
+    const stub = {
+      async getCanonical() { return snap; },
+      async claim(...args) { claimed.push(args); },
+      async commitReport(...args) { committed.push(args); },
+    };
+    const env = {
+      TASK_STORE_NAME: 'test-store',
+      AI_SERVICE_OPENCODE_GO_API_KEY: 'synthetic-opencode-key',
+      OPENCODE_WORKFLOW: {
+        async create(payload) { created.push(payload); return {id: payload.id}; },
+      },
+      TASK_STATE: {
+        idFromName: (name) => name,
+        get: () => stub,
+      },
+      AGENT_PROVIDERS: {
+        opencode: {
+          type: 'cloudflare_workflow',
+          enabled: true,
+          binding: 'OPENCODE_WORKFLOW',
+          key_env: 'AI_SERVICE_OPENCODE_GO_API_KEY',
+          fallback_models: ['qwen3-coder'],
+          capabilities: {image_input: true},
+        },
+      },
+    };
+    assert.equal(configuredProviderMode(env.AGENT_PROVIDERS.opencode), 'agent');
+    assert.equal(agentDeliveryMode(env, 'opencode'), 'cloudflare_workflow');
+    assert.equal(usesOutboundTrigger(env, 'opencode'), true);
+    assert.deepEqual(providerReadiness('opencode', {env, configuredProviders: env.AGENT_PROVIDERS}), [true, 'ready']);
+
+    const wake = await wakeAgent(env, 'opencode', {task_id: 'task-wf-1', project: 'org/repo', change: 'requested', revision: 1});
+    assert.equal(wake.acceptance, 'workflow_started');
+    assert.equal(created.length, 1);
+    assert.deepEqual(created[0].params, {
+      task_id: 'task-wf-1',
+      project: 'org/repo',
+      provider: 'opencode',
+      revision: 1,
+      change: 'requested',
+    });
+
+    const step = {
+      async do(_name, optsOrFn, maybeFn) {
+        const fn = typeof optsOrFn === 'function' ? optsOrFn : maybeFn;
+        return await fn();
+      },
+    };
+    const result = await runOpenCodeWorkflowTask(env, created[0].params, step);
+    assert.equal(result.action, 'completed');
+    assert.equal(result.model, 'qwen3-coder');
+    assert.equal(apiCalls, 3);
+    assert.equal(claimed.length, 1);
+    assert.equal(committed.length, 1);
+    assert.equal(committed[0][5].terminal_status, 'completed');
+    assert.deepEqual(JSON.parse(committed[0][5].body).output, {summary: 'ok', score: 9});
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
