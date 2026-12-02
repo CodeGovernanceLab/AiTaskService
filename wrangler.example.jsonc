@@ -25,13 +25,19 @@
     "PROJECT_POLICIES": {},
     "AGENT_PROVIDERS": {
       "opencode": {
-        "type": "github_dispatch",
+        "type": "cloudflare_workflow",
         "enabled": true,
-        "url": "https://api.github.com/repos/example-org/ExampleProject/actions/workflows/opencode-agent.yml/dispatches",
-        "ref": "main",
-        "key_env": "AI_SERVICE_GITHUB_DISPATCH_TOKEN",
+        "binding": "OPENCODE_WORKFLOW",
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
+        "key_env": "AI_SERVICE_OPENCODE_GO_API_KEY",
+        "fallback_models": [
+          "qwen4-max",
+          "kimi-k3.1-pro",
+          "deepseek-v4-pro",
+          "glm-5.3"
+        ],
         "capabilities": {
-          "image_input": false
+          "image_input": true
         }
       },
       "clauderoutine": {
@@ -73,7 +79,8 @@
         "enabled": false,
         "api_usage_authorized": false,
         "base_url": "https://opencode.ai/inference/go/openai/v1",
-        "model": "CONFIGURE_APPROVED_OPENCODE_MODEL",
+        "model": "qwen4-max",
+        "tier_models": "policy",
         "key_env": "AI_SERVICE_OPENCODE_GO_API_KEY",
         "max_output_tokens": 4096,
         "timeout_seconds": 90
