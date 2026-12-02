@@ -72,7 +72,7 @@
         "type": "opencode_go",
         "enabled": false,
         "api_usage_authorized": false,
-        "base_url": "https://opencode.ai/zen/go/v1",
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
         "model": "CONFIGURE_APPROVED_OPENCODE_MODEL",
         "key_env": "AI_SERVICE_OPENCODE_GO_API_KEY",
         "max_output_tokens": 4096,

@@ -701,7 +701,7 @@ test('opencode_go API provider validates base_url, executes structured JSON, and
           type: 'opencode_go',
           enabled: true,
           api_usage_authorized: true,
-          base_url: 'https://opencode.ai/zen/go/v1/',
+          base_url: 'https://opencode.ai/inference/go/openai/v1/',
           model: 'opencode-go/deepseek-v4.1-flash',
           key_env: 'AI_SERVICE_OPENCODE_GO_API_KEY',
           max_output_tokens: 2048,
@@ -720,7 +720,7 @@ test('opencode_go API provider validates base_url, executes structured JSON, and
       output_schema: {type: 'object', properties: {ok: {type: 'boolean'}, count: {type: 'integer'}}, required: ['ok', 'count'], additionalProperties: false},
     };
     const result = await executeAPI(env, 'opencode-go', req, 30);
-    assert.equal(captured.url, 'https://opencode.ai/zen/go/v1/chat/completions');
+    assert.equal(captured.url, 'https://opencode.ai/inference/go/openai/v1/chat/completions');
     assert.equal(captured.headers.Authorization, 'Bearer synthetic-opencode-key');
     assert.equal(captured.body.reasoning_effort, 'medium');
     assert.equal(captured.body.response_format.type, 'json_schema');

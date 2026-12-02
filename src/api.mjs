@@ -10,7 +10,7 @@ const modelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const opencodeModelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
 const validModelId = (type, value) => typeof value === 'string' &&
   (type === 'opencode_go' ? opencodeModelId.test(value) : modelId.test(value));
-const DEFAULT_OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
+const DEFAULT_OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/openai/v1';
 const modelsURL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const openaiModelsURL = 'https://api.openai.com/v1/models/';
 const anthropicModelsURL = 'https://api.anthropic.com/v1/models/';
