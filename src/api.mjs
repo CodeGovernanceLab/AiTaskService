@@ -3,7 +3,7 @@ import {field,parseJson,valueOf} from './canonical.mjs';
 import {imageMaterials} from './image-materials.mjs';
 import {callbackURL} from './webhooks.mjs';
 import tierPolicy from '../config/api-tier-models.json' with {type: 'json'};
-const POLICY_PROVIDER_KEY = {gemini_api: 'gemini', openai_api: 'openai', anthropic_api: 'anthropic'};
+const POLICY_PROVIDER_KEY = {gemini_api: 'gemini', openai_api: 'openai', anthropic_api: 'anthropic', opencode_go: 'opencode_go'};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const rejected=()=>{throw Object.assign(new Error('inference rejected'),{name:'SubmissionRejected'});};
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
