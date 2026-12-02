@@ -95,19 +95,24 @@ try{
   assert.deepEqual(config.PROJECT_CONTEXTS,{});assert.deepEqual(config.PROJECT_POLICIES,{});
   const agents=config.AGENT_PROVIDERS;
   assert.deepEqual(agents,{
-    clauderoutine:{type:'claude_routine',enabled:true,url:'https://api.anthropic.com/v1/claude_code/routines/trig_CONFIGURE/fire',key_env:'AI_SERVICE_CLAUDE_ROUTINE_KEY'},
-    claudeduet:{type:'claudeduet',enabled:true,capabilities:{image_input:false}},
+    opencode:{type:'github_dispatch',enabled:true,url:'https://api.github.com/repos/example-org/ExampleProject/actions/workflows/opencode-agent.yml/dispatches',ref:'main',key_env:'AI_SERVICE_GITHUB_DISPATCH_TOKEN',capabilities:{image_input:false}},
+    clauderoutine:{type:'claude_routine',enabled:false,url:'https://api.anthropic.com/v1/claude_code/routines/trig_CONFIGURE/fire',key_env:'AI_SERVICE_CLAUDE_ROUTINE_KEY'},
+    claudeduet:{type:'claudeduet',enabled:false,capabilities:{image_input:false}},
     spark:{type:'gemini_spark',enabled:false,capabilities:{image_input:false}},
     muse:{type:'muse',enabled:false},
     grokbot:{type:'grok_webhook',enabled:false},
     dot:{type:'dot_events',enabled:false},
   });
+  assert.equal(config.API_PROVIDERS['opencode-go'].type,'opencode_go');assert.equal(config.API_PROVIDERS['opencode-go'].enabled,false);
+  assert.equal(config.API_PROVIDERS['opencode-go'].api_usage_authorized,false);
   assert.equal(config.API_PROVIDERS.openai.type,'openai_api');assert.equal(config.API_PROVIDERS.openai.enabled,false);
   assert.equal(config.API_PROVIDERS.claude.type,'anthropic_api');assert.equal(config.API_PROVIDERS.claude.enabled,false);
   assert.equal(config.API_PROVIDERS['gemini'].type,'gemini_api');
-  assert.equal(agents.clauderoutine.enabled,true);assert.equal(agents.clauderoutine.type,'claude_routine');
+  assert.equal(agents.opencode.enabled,true);assert.equal(agents.opencode.type,'github_dispatch');
+  assert.throws(()=>nativeConfiguration(config,'opencode'));
+  assert.equal(agents.clauderoutine.enabled,false);assert.equal(agents.clauderoutine.type,'claude_routine');
   assert.throws(()=>nativeConfiguration(config,'clauderoutine'));
-  assert.equal(agents.claudeduet.enabled,true);assert.equal(agents.claudeduet.type,'claudeduet');
+  assert.equal(agents.claudeduet.enabled,false);assert.equal(agents.claudeduet.type,'claudeduet');
   assert.equal(agents.claudeduet.capabilities.image_input,false);
   assert.equal(agents.claudeduet.poll,undefined);
   assert.equal(agents.spark.enabled,false);assert.equal(agents.spark.type,'gemini_spark');

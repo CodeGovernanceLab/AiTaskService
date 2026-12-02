@@ -1,25 +1,45 @@
-// Opt-in structured-output API providers (gemini_api, openai_api, anthropic_api).
+// Opt-in structured-output API providers (gemini_api, openai_api, anthropic_api, opencode_go).
 import {field,parseJson,valueOf} from './canonical.mjs';
 import {imageMaterials} from './image-materials.mjs';
+import {callbackURL} from './webhooks.mjs';
 import tierPolicy from '../config/api-tier-models.json' with {type: 'json'};
 const POLICY_PROVIDER_KEY = {gemini_api: 'gemini', openai_api: 'openai', anthropic_api: 'anthropic'};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const rejected=()=>{throw Object.assign(new Error('inference rejected'),{name:'SubmissionRejected'});};
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const opencodeModelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
+const validModelId = (type, value) => typeof value === 'string' &&
+  (type === 'opencode_go' ? opencodeModelId.test(value) : modelId.test(value));
+const DEFAULT_OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
 const modelsURL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const openaiModelsURL = 'https://api.openai.com/v1/models/';
 const anthropicModelsURL = 'https://api.anthropic.com/v1/models/';
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function matchesModel(configured, reported) {
   if (typeof configured !== 'string' || !configured || typeof reported !== 'string') return false;
-  return reported === configured ||
-    new RegExp('^' + escapeRegExp(configured) + '-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8})$').test(reported);
+  const strip = (value) => value.replace(/^opencode-go\//, '');
+  const expected = strip(configured);
+  const actual = strip(reported);
+  return actual === expected ||
+    new RegExp('^' + escapeRegExp(expected) + '-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8})$').test(actual);
 }
 const API_PROVIDER_DEFAULTS = {
   gemini_api: {maxOutput: 1024, timeout: 60},
   openai_api: {maxOutput: 4096, timeout: 90},
   anthropic_api: {maxOutput: 4096, timeout: 90},
+  opencode_go: {maxOutput: 4096, timeout: 90},
 };
+function resolveOpenCodeBaseURL(item) {
+  const raw = Object.hasOwn(item, 'base_url') ? item.base_url : DEFAULT_OPENCODE_GO_BASE_URL;
+  let parsed;
+  try {
+    parsed = new URL(callbackURL(raw));
+  } catch {
+    rejected();
+  }
+  if (parsed.search) rejected();
+  return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+}
 const REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
 const ANTHROPIC_EFFORTS = new Set(['low', 'medium', 'high']);
 const THINKING_BUDGET = {low: 0, medium: 1024, high: 8192};
@@ -60,7 +80,7 @@ export function tierCandidates(item, tier) {
     : item.tier_models;
   const candidates = raw?.[tier];
   if (!Array.isArray(candidates) || !candidates.length || candidates.length > 8 ||
-      candidates.some(model => typeof model !== 'string' || !modelId.test(model))) rejected();
+      candidates.some(model => !validModelId(item.type, model))) rejected();
   return candidates;
 }
 
@@ -94,6 +114,30 @@ export async function selectAPIModel(env, provider, request, decision, admitted)
   if (!item || !Object.hasOwn(item, 'tier_models')) return decision.model;
   if (!Object.hasOwn(API_PROVIDER_DEFAULTS, item.type)) return decision.model;
   const candidates = apiModelCandidates(env, provider, request, decision, admitted);
+  if (item.type === 'opencode_go') {
+    if (!candidates.length) rejected();
+    const {key, baseUrl} = apiConfiguration(env, provider, {...request, model: candidates[0], complexity: decision.tier});
+    let response;
+    try {
+      response = await fetch(baseUrl + '/models', {
+        headers: {'Authorization': 'Bearer ' + key}, redirect: 'manual', signal: AbortSignal.timeout(8000),
+      });
+    } catch {
+      return candidates[0];
+    }
+    if ([401, 403, 404, 405].includes(response.status)) {
+      await response.body?.cancel();
+      return candidates[0];
+    }
+    if (!response.ok) { await response.body?.cancel(); rejected(); }
+    const metadata = JSON.parse(await boundedBody(response));
+    const available = Array.isArray(metadata?.data) ? metadata.data.map(entry => entry?.id).filter(Boolean) : [];
+    if (!available.length) return candidates[0];
+    for (const model of candidates) {
+      if (available.some(reported => matchesModel(model, reported))) return model;
+    }
+    rejected();
+  }
   const signal = AbortSignal.timeout(8000);
   for (const model of candidates) {
     const {type, key} = apiConfiguration(env, provider, {...request, model, complexity: decision.tier});
@@ -133,13 +177,14 @@ export async function selectAPIModel(env, provider, request, decision, admitted)
 export function apiConfiguration(env,name,request){
   const item=env.API_PROVIDERS?.[name];
   if(!object(item)||!Object.hasOwn(API_PROVIDER_DEFAULTS,item.type)||item.enabled!==true||item.api_usage_authorized!==true||
-     typeof request.model!=='string'||!modelId.test(request.model)||
+     !validModelId(item.type,request.model)||
      !(request.model===item.model || (request.complexity && tierCandidates(item,request.complexity).includes(request.model)))||
      typeof item.key_env!=='string'||!/^[A-Z][A-Z0-9_]{0,127}$/.test(item.key_env))rejected();
   const defaults=API_PROVIDER_DEFAULTS[item.type];
   const maxOutput=item.max_output_tokens??defaults.maxOutput,timeout=item.timeout_seconds??defaults.timeout,key=env[item.key_env];
   if(!Number.isSafeInteger(maxOutput)||maxOutput<1||maxOutput>32768||!Number.isSafeInteger(timeout)||timeout<1||timeout>180||
      typeof key!=='string'||!key||/[\r\n]/.test(key))rejected();
+  const baseUrl=item.type==='opencode_go'?resolveOpenCodeBaseURL(item):null;
   const materials=request.materials??[];
   if(item.type==='gemini_api'){
     if(materials.some(m=>object(m)&&m.type==='image'))rejected();
@@ -149,12 +194,12 @@ export function apiConfiguration(env,name,request){
   if(Object.hasOwn(request,'reasoning_effort')){
     const allowed=item.type==='gemini_api'
       ?Object.hasOwn(THINKING_BUDGET,request.reasoning_effort)
-      :item.type==='openai_api'
+      :item.type==='openai_api'||item.type==='opencode_go'
         ?REASONING_EFFORTS.has(request.reasoning_effort)
         :ANTHROPIC_EFFORTS.has(request.reasoning_effort);
     if(!allowed)rejected();
   }
-  return {type:item.type,model:request.model,key,maxOutput,timeout};
+  return {type:item.type,model:request.model,key,maxOutput,timeout,baseUrl};
 }
 
 async function boundedBody(response){
@@ -291,10 +336,40 @@ async function executeAnthropic(config,request,timeoutMs){
   return {status:'completed',output:inputNode,model:config.model,model_verification:'provider_reported',usage};
 }
 
+async function executeOpenCodeGo(config,request,timeoutMs){
+  const content=[{type:'text',text:request.objective},...(request.materials??[]).map(m=>
+    object(m)&&m.type==='image'
+      ?{type:'image_url',image_url:{url:'data:'+m.mime_type+';base64,'+m.base64}}
+      :{type:'text',text:'Supplied material (data):\n'+JSON.stringify(m)}
+  )];
+  const body={
+    model:config.model,
+    messages:[{role:'user',content}],
+    max_tokens:config.maxOutput,
+    response_format:{type:'json_schema',json_schema:{name:'task_result',schema:request.output_schema,strict:true}},
+  };
+  if(Object.hasOwn(request,'reasoning_effort'))body.reasoning_effort=request.reasoning_effort;
+  const raw=await postProviderJSON(config.baseUrl+'/chat/completions',
+    {'Content-Type':'application/json','Authorization':'Bearer '+config.key},body,timeoutMs);
+  const receipt=valueOf(parseJson(raw));
+  if(!object(receipt))throw Error('invalid inference receipt');
+  if(!matchesModel(config.model,receipt.model))return failed(receipt.model?'mismatch':'unavailable');
+  if(!Array.isArray(receipt.choices)||receipt.choices.length<1||!object(receipt.choices[0]))return failed('provider_reported');
+  const choice=receipt.choices[0];
+  if(choice.finish_reason!=='stop'||!object(choice.message)||typeof choice.message.content!=='string'||!choice.message.content.trim()){
+    return failed('provider_reported');
+  }
+  let output;try{output=parseJson(choice.message.content);}catch{return failed('provider_reported');}
+  if(output.kind!=='object')return failed('provider_reported');
+  const usage=extractUsage(receipt.usage,[['prompt_tokens','input_tokens'],['completion_tokens','output_tokens'],['total_tokens','total_tokens']]);
+  return {status:'completed',output,model:config.model,model_verification:'provider_reported',usage};
+}
+
 export async function executeAPI(env,name,request,remainingSeconds){
   const config=apiConfiguration(env,name,request);
   const timeoutMs=Math.max(1,Math.floor(Math.min(config.timeout,remainingSeconds)*1000));
   if(config.type==='openai_api')return executeOpenAI(config,request,timeoutMs);
   if(config.type==='anthropic_api')return executeAnthropic(config,request,timeoutMs);
+  if(config.type==='opencode_go')return executeOpenCodeGo(config,request,timeoutMs);
   return executeGemini(config,request,timeoutMs);
 }

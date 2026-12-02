@@ -5,7 +5,7 @@ import {apiConfiguration,apiModelCandidates,executeAPI,matchesModel,parsePolicyM
 import {valueOf} from '../src/canonical.mjs';
 import {loadProjectPolicies} from '../src/policies.mjs';
 import {resolveTaskSubmission} from '../src/task-admission.mjs';
-import {agentCapabilities,agentDeliveryMode,agentReadiness,claimTimeoutSeconds,eventSubscriptionProviders,pollConfiguration,supportsEventSubscriptionType,usesPullPoll,validateAgentProviders} from '../src/agent-adapters.mjs';
+import {agentCapabilities,agentDeliveryMode,agentReadiness,claimTimeoutSeconds,eventSubscriptionProviders,pollConfiguration,supportsEventSubscriptionType,usesOutboundTrigger,usesPullPoll,validateAgentProviders,validateAgentTrigger,wakeAgent} from '../src/agent-adapters.mjs';
 import {configuredProviderMode,decideRoute,maskProject,providerReadiness,requestHasImage,resolveComplexity,resolveScenarioMode,validateRoutingConfig} from '../src/routing.mjs';
 
 // Quant-shaped fixtures (not Personal example_* / gemini-text catalogs).
@@ -680,4 +680,172 @@ test('resolveTaskSubmission resolves direct api policy:standard via live model p
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('opencode_go API provider validates base_url, executes structured JSON, and strips opencode-go/ prefix', async () => {
+  const origFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (url, init) => {
+    captured = {url, headers: init.headers, body: JSON.parse(init.body)};
+    return new Response(JSON.stringify({
+      model: 'deepseek-v4.1-flash',
+      choices: [{finish_reason: 'stop', message: {content: JSON.stringify({ok: true, count: 2})}}],
+      usage: {prompt_tokens: 12, completion_tokens: 8, total_tokens: 20},
+    }), {status: 200, headers: {'Content-Type': 'application/json'}});
+  };
+  try {
+    const env = {
+      AI_SERVICE_OPENCODE_GO_API_KEY: 'synthetic-opencode-key',
+      API_PROVIDERS: {
+        'opencode-go': {
+          type: 'opencode_go',
+          enabled: true,
+          api_usage_authorized: true,
+          base_url: 'https://opencode.ai/zen/go/v1/',
+          model: 'opencode-go/deepseek-v4.1-flash',
+          key_env: 'AI_SERVICE_OPENCODE_GO_API_KEY',
+          max_output_tokens: 2048,
+          timeout_seconds: 60,
+        },
+      },
+    };
+    assert.equal(configuredProviderMode(env.API_PROVIDERS['opencode-go']), 'api');
+    assert.deepEqual(providerReadiness('opencode-go', {env, configuredProviders: env.API_PROVIDERS}), [true, 'ready']);
+    const req = {
+      mode: 'api',
+      model: 'opencode-go/deepseek-v4.1-flash',
+      reasoning_effort: 'medium',
+      objective: 'Summarize counts',
+      materials: [{items: 2}],
+      output_schema: {type: 'object', properties: {ok: {type: 'boolean'}, count: {type: 'integer'}}, required: ['ok', 'count'], additionalProperties: false},
+    };
+    const result = await executeAPI(env, 'opencode-go', req, 30);
+    assert.equal(captured.url, 'https://opencode.ai/zen/go/v1/chat/completions');
+    assert.equal(captured.headers.Authorization, 'Bearer synthetic-opencode-key');
+    assert.equal(captured.body.reasoning_effort, 'medium');
+    assert.equal(captured.body.response_format.type, 'json_schema');
+    assert.equal(result.status, 'completed');
+    assert.deepEqual(valueOf(result.output), {ok: true, count: 2});
+    assert.deepEqual(result.usage, {input_tokens: 12, output_tokens: 8, total_tokens: 20});
+
+    const badEnv = {
+      ...env,
+      API_PROVIDERS: {
+        'opencode-go': {...env.API_PROVIDERS['opencode-go'], base_url: 'http://127.0.0.1:8080/v1'},
+      },
+    };
+    assert.throws(() => apiConfiguration(badEnv, 'opencode-go', req));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('github_dispatch agent adapter validates GitHub workflow URL, sends metadata-only inputs, and honors image capability', async () => {
+  const origFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (url, init) => {
+    captured = {url, headers: init.headers, body: JSON.parse(init.body)};
+    return new Response(null, {status: 204});
+  };
+  try {
+    const dispatchUrl = 'https://api.github.com/repos/example-org/ExampleProject/actions/workflows/opencode-agent.yml/dispatches';
+    const env = {
+      PUBLIC_ORIGIN: 'https://tasks.example.test',
+      AI_SERVICE_GITHUB_DISPATCH_TOKEN: 'synthetic-dispatch-token',
+      AGENT_PROVIDERS: {
+        opencode: {
+          type: 'github_dispatch',
+          enabled: true,
+          url: dispatchUrl,
+          ref: 'main',
+          key_env: 'AI_SERVICE_GITHUB_DISPATCH_TOKEN',
+          claim_timeout_seconds: 600,
+          capabilities: {image_input: true},
+        },
+      },
+    };
+    validateAgentProviders(env);
+    assert.equal(configuredProviderMode(env.AGENT_PROVIDERS.opencode), 'agent');
+    assert.equal(agentDeliveryMode(env, 'opencode'), 'github_dispatch');
+    assert.equal(usesOutboundTrigger(env, 'opencode'), true);
+    assert.deepEqual(agentCapabilities(env, 'opencode'), {image_input: true, write_needs_human: false});
+    assert.equal(claimTimeoutSeconds(env, 'opencode'), 600);
+    assert.deepEqual(providerReadiness('opencode', {env, configuredProviders: env.AGENT_PROVIDERS}), [true, 'ready']);
+
+    const reply = await wakeAgent(env, 'opencode', {task_id: 'task-123', project: 'example-org/ExampleProject', change: 'requested', revision: 1}, 15);
+    assert.equal(reply.acceptance, 'workflow_dispatched');
+    assert.equal(captured.url, dispatchUrl);
+    assert.equal(captured.headers.Authorization, 'Bearer synthetic-dispatch-token');
+    assert.equal(captured.headers.Accept, 'application/vnd.github+json');
+    assert.deepEqual(captured.body, {
+      ref: 'main',
+      inputs: {
+        task_id: 'task-123',
+        project: 'example-org/ExampleProject',
+        revision: '1',
+        change: 'requested',
+        resource: 'https://tasks.example.test/mcp',
+      },
+    });
+
+    const badUrlEnv = {
+      ...env,
+      AGENT_PROVIDERS: {
+        opencode: {...env.AGENT_PROVIDERS.opencode, url: 'https://evil.example/repos/a/b/actions/workflows/x.yml/dispatches'},
+      },
+    };
+    assert.throws(() => validateAgentTrigger(badUrlEnv, 'opencode'));
+    assert.deepEqual(agentReadiness('opencode', badUrlEnv.AGENT_PROVIDERS.opencode, {env: badUrlEnv}), [false, 'invalid_trigger']);
+
+    const badRefEnv = {
+      ...env,
+      AGENT_PROVIDERS: {
+        opencode: {...env.AGENT_PROVIDERS.opencode, ref: '../bad'},
+      },
+    };
+    assert.throws(() => validateAgentProviders(badRefEnv));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('routing accepts sync and async execution mode aliases alongside auto scenario routing', () => {
+  const tiers = {
+    simple: {'opencode-go': {model: 'opencode-go/fast', reasoning_effort: 'low'}, opencode: {model: 'opencode-fast', reasoning_effort: 'low'}},
+    standard: {'opencode-go': {model: 'opencode-go/std', reasoning_effort: 'medium'}, opencode: {model: 'opencode-std', reasoning_effort: 'medium'}},
+    complex: {'opencode-go': {model: 'opencode-go/pro', reasoning_effort: 'high'}, opencode: {model: 'opencode-pro', reasoning_effort: 'high'}},
+  };
+  const cfg = validateRoutingConfig({
+    schema_version: 'task.routing.v1',
+    scenarios: {
+      quick_summary: {mode: 'sync', providers: ['opencode-go']},
+      deep_analysis: {mode: 'async', providers: ['opencode']},
+      smart_task: {mode: 'auto', mode_by_tier: {simple: 'sync', standard: 'sync', complex: 'async'}, providers: ['opencode-go', 'opencode']},
+    },
+    complexity_tiers: tiers,
+  }, undefined, undefined, {'opencode-go': 'api', opencode: 'agent'});
+  const syncDecision = decideRoute(cfg, {mode: 'sync', scenario: 'quick_summary', objective: 'hi', materials: [], output_schema: {}}, {
+    project: 'org/repo',
+    providerMode: (n) => (n === 'opencode-go' ? 'api' : 'agent'),
+    providerReady: () => [true, 'ready'],
+    log: {info() {}},
+  });
+  assert.equal(syncDecision.provider, 'opencode-go');
+  assert.equal(syncDecision.mode, 'api');
+  const asyncDecision = decideRoute(cfg, {mode: 'async', scenario: 'deep_analysis', objective: 'deep', materials: [], output_schema: {}}, {
+    project: 'org/repo',
+    providerMode: (n) => (n === 'opencode-go' ? 'api' : 'agent'),
+    providerReady: () => [true, 'ready'],
+    log: {info() {}},
+  });
+  assert.equal(asyncDecision.provider, 'opencode');
+  assert.equal(asyncDecision.mode, 'agent');
+  const autoComplex = decideRoute(cfg, {scenario: 'smart_task', complexity: 'complex', objective: 'hard', materials: [], output_schema: {}}, {
+    project: 'org/repo',
+    providerMode: (n) => (n === 'opencode-go' ? 'api' : 'agent'),
+    providerReady: () => [true, 'ready'],
+    log: {info() {}},
+  });
+  assert.equal(autoComplex.provider, 'opencode');
+  assert.equal(autoComplex.mode, 'agent');
 });

@@ -4,6 +4,15 @@ import {callbackURL} from './webhooks.mjs';
 
 const ENV_KEY = /^[A-Z][A-Z0-9_]{0,127}$/;
 const CLAUDE_ROUTINE_PATH = /^\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
+const GITHUB_DISPATCH_PATH = /^\/repos\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/workflows\/[A-Za-z0-9_.-]+\/dispatches$/;
+const GIT_REF = /^[A-Za-z0-9._/-]{1,128}$/;
+
+function validateGitRef(ref) {
+  if (typeof ref !== 'string' || !GIT_REF.test(ref) || ref.includes('..') || ref.startsWith('/') || ref.endsWith('/')) {
+    return null;
+  }
+  return ref;
+}
 
 const rejected = (message = 'agent trigger rejected') => {
   throw Object.assign(new Error(message), {name: 'SubmissionRejected'});
@@ -108,6 +117,28 @@ const AGENT_ADAPTERS = Object.freeze(Object.assign(Object.create(null), {
     },
     acceptance: 'routine_started',
   },
+  github_dispatch: {
+    supportsEventSubscription: false,
+    deliveryMode: () => 'github_dispatch',
+    readiness: (_name, item, {env}) => {
+      if (item.enabled !== true) return [false, 'disabled'];
+      if (typeof item.key_env !== 'string' || !ENV_KEY.test(item.key_env) || !env[item.key_env]) {
+        return [false, 'missing_credential'];
+      }
+      if (Object.hasOwn(item, 'ref') && validateGitRef(item.ref) === null) return [false, 'invalid_trigger'];
+      try {
+        const parsed = new URL(callbackURL(item.url));
+        if (parsed.origin !== 'https://api.github.com' || !GITHUB_DISPATCH_PATH.test(parsed.pathname) || parsed.search) {
+          return [false, 'invalid_trigger'];
+        }
+      } catch {
+        return [false, 'invalid_trigger'];
+      }
+      return [true, 'ready'];
+    },
+    capabilities: (item) => ({image_input: item.capabilities?.image_input === true, write_needs_human: false}),
+    acceptance: 'workflow_dispatched',
+  },
   claudeduet: {
     supportsEventSubscription: false,
     deliveryMode: () => 'pull_poll',
@@ -147,13 +178,14 @@ export function usesEventSubscription(env, name) {
 
 export function usesOutboundTrigger(env, name) {
   const mode = agentDeliveryMode(env, name);
-  return mode === 'webhook_trigger' || mode === 'claude_routine';
+  return mode === 'webhook_trigger' || mode === 'claude_routine' || mode === 'github_dispatch';
 }
 
 export function validateAgentTrigger(env, name) {
   const item = env?.AGENT_PROVIDERS?.[name];
   const mode = agentDeliveryMode(env, name);
-  if (!item || item.enabled !== true || (mode !== 'webhook_trigger' && mode !== 'claude_routine')) {
+  if (!item || item.enabled !== true ||
+      (mode !== 'webhook_trigger' && mode !== 'claude_routine' && mode !== 'github_dispatch')) {
     rejected();
   }
   if (typeof item.key_env !== 'string' || !ENV_KEY.test(item.key_env)) rejected();
@@ -167,9 +199,20 @@ export function validateAgentTrigger(env, name) {
       !CLAUDE_ROUTINE_PATH.test(url.pathname) || url.search)) {
     rejected();
   }
+  let ref = 'main';
+  if (mode === 'github_dispatch') {
+    if (url.origin !== 'https://api.github.com' || !GITHUB_DISPATCH_PATH.test(url.pathname) || url.search) {
+      rejected();
+    }
+    if (Object.hasOwn(item, 'ref')) {
+      const checked = validateGitRef(item.ref);
+      if (checked === null) rejected();
+      ref = checked;
+    }
+  }
   const key = env[item.key_env];
   if (typeof key !== 'string' || !key || /[\r\n]/.test(key)) rejected();
-  return {mode, type: item.type, url: url.href, key};
+  return {mode, type: item.type, url: url.href, key, ref};
 }
 
 export function agentReadiness(name, item, {env = {}, hasLiveSubscription = false, lastSeen = null, now} = {}) {
@@ -195,6 +238,17 @@ export function validateAgentProviders(env) {
         const timeout = item.claim_timeout_seconds;
         if (!Number.isSafeInteger(timeout) || timeout < 60 || timeout > 86400) {
           invalid('invalid claim_timeout_seconds');
+        }
+      }
+      if (item.type === 'github_dispatch' && Object.hasOwn(item, 'ref') && validateGitRef(item.ref) === null) {
+        invalid('invalid github_dispatch ref');
+      }
+      if (Object.hasOwn(item, 'capabilities')) {
+        if (!object(item.capabilities) || Object.keys(item.capabilities).some((key) => !CAPABILITY_KEYS.has(key))) {
+          invalid('unknown capabilities fields');
+        }
+        if (Object.hasOwn(item.capabilities, 'image_input') && typeof item.capabilities.image_input !== 'boolean') {
+          invalid('capabilities.image_input must be a boolean');
         }
       }
       continue;
@@ -234,6 +288,19 @@ function buildWakeRequest(config, envelope) {
   if (config.mode === 'claude_routine') {
     headers['anthropic-version'] = '2026-10-21';
     return {headers, body: JSON.stringify({text: JSON.stringify(envelope)}), acceptance: 'routine_started'};
+  }
+  if (config.mode === 'github_dispatch') {
+    headers['Accept'] = 'application/vnd.github+json';
+    headers['X-GitHub-Api-Version'] = '2022-11-28';
+    headers['User-Agent'] = 'ai-task-service';
+    const inputs = {
+      task_id: String(envelope.task_id ?? ''),
+      project: String(envelope.project ?? ''),
+      revision: String(envelope.revision ?? ''),
+      change: String(envelope.change ?? ''),
+      resource: String(envelope.resource ?? ''),
+    };
+    return {headers, body: JSON.stringify({ref: config.ref, inputs}), acceptance: 'workflow_dispatched'};
   }
   const acceptance = AGENT_ADAPTERS[config.type]?.acceptance ?? 'routine_started';
   return {headers, body: JSON.stringify(envelope), acceptance};
