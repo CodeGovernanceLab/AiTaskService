@@ -24,15 +24,25 @@
     "PROJECT_CONTEXTS": {},
     "PROJECT_POLICIES": {},
     "AGENT_PROVIDERS": {
+      "opencode": {
+        "type": "github_dispatch",
+        "enabled": true,
+        "url": "https://api.github.com/repos/example-org/ExampleProject/actions/workflows/opencode-agent.yml/dispatches",
+        "ref": "main",
+        "key_env": "AI_SERVICE_GITHUB_DISPATCH_TOKEN",
+        "capabilities": {
+          "image_input": false
+        }
+      },
       "clauderoutine": {
         "type": "claude_routine",
-        "enabled": true,
+        "enabled": false,
         "url": "https://api.anthropic.com/v1/claude_code/routines/trig_CONFIGURE/fire",
         "key_env": "AI_SERVICE_CLAUDE_ROUTINE_KEY"
       },
       "claudeduet": {
         "type": "claudeduet",
-        "enabled": true,
+        "enabled": false,
         "capabilities": {
           "image_input": false
         }
@@ -58,6 +68,16 @@
       }
     },
     "API_PROVIDERS": {
+      "opencode-go": {
+        "type": "opencode_go",
+        "enabled": false,
+        "api_usage_authorized": false,
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
+        "model": "CONFIGURE_APPROVED_OPENCODE_MODEL",
+        "key_env": "AI_SERVICE_OPENCODE_GO_API_KEY",
+        "max_output_tokens": 4096,
+        "timeout_seconds": 90
+      },
       "openai": {
         "type": "openai_api",
         "enabled": false,

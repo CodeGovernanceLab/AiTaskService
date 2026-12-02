@@ -3,11 +3,12 @@
 import {agentReadiness} from './agent-adapters.mjs';
 const SCHEMA_VERSION='task.routing.v1';
 const TIERS=new Set(['simple','standard','complex']);
-const MODES=new Set(['api','agent','auto']);
-const CONCRETE_MODES=new Set(['api','agent']);
+const MODES=new Set(['api','agent','sync','async','auto']);
+const CONCRETE_MODES=new Set(['api','agent','sync','async']);
+const normalizeMode=mode=>mode==='sync'?'api':mode==='async'?'agent':mode;
 const DEFAULT_MODE_BY_TIER={simple:'api',standard:'api',complex:'agent'};
-const API_PROVIDER_TYPES=new Set(['gemini_api','openai_api','anthropic_api','chatgpt_plan_oauth']);
-const AGENT_PROVIDER_TYPES=new Set(['muse','dot_events','grok_webhook','claude_routine','claudeduet','gemini_spark']);
+const API_PROVIDER_TYPES=new Set(['gemini_api','openai_api','anthropic_api','chatgpt_plan_oauth','opencode_go']);
+const AGENT_PROVIDER_TYPES=new Set(['muse','dot_events','grok_webhook','claude_routine','claudeduet','gemini_spark','github_dispatch']);
 const EFFORTS=new Set(['low','medium','high']);
 const PROVIDER=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const REGISTRY_ID=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -33,8 +34,8 @@ export function configuredProviderMode(item){
 }
 
 export function resolveScenarioMode(scenario,tier){
-  if(scenario.mode!=='auto')return scenario.mode;
-  return scenario.mode_by_tier?.[tier]??DEFAULT_MODE_BY_TIER[tier];
+  if(scenario.mode!=='auto')return normalizeMode(scenario.mode);
+  return normalizeMode(scenario.mode_by_tier?.[tier]??DEFAULT_MODE_BY_TIER[tier]);
 }
 
 export function maskProject(project){
@@ -156,9 +157,10 @@ export function validateRoutingConfig(routing,models,providers,providerModes){
   if(providerModes&&object(providerModes)){
     for(const scenario of Object.values(scenarios)){
       if(scenario.mode!=='auto'){
+        const expectedMode=normalizeMode(scenario.mode);
         for(const provider of scenario.providers){
           const pm=providerModes[provider];
-          if(pm!=null&&pm!==scenario.mode)fail('scenario provider mode does not match scenario mode');
+          if(pm!=null&&pm!==expectedMode)fail('scenario provider mode does not match scenario mode');
         }
       }else if(scenario.providers.every(p=>providerModes[p]!=null)){
         for(const tierName of TIERS){
@@ -231,7 +233,7 @@ export function decideRoute(routing,request,{project,providerReady,providerMode,
   const configured=routing.scenarios[scenarioId];
   const tier=resolveComplexity(request,scenarioId,routing);
   const effectiveMode=resolveScenarioMode(configured,tier);
-  if(request.mode!=null && request.mode!=='auto' && request.mode!==effectiveMode)fail('request mode does not match scenario mode');
+  if(request.mode!=null && request.mode!=='auto' && normalizeMode(request.mode)!==effectiveMode)fail('request mode does not match scenario mode');
   const category=configured.category??null;
   const skips=[];
   const imageRequest=requestHasImage(request);
@@ -303,7 +305,7 @@ export function providerReadiness(name,{env={},configuredProviders={},activeSubs
       :(kind==='dot_events'?hasDotSubscription:kind==='muse'?hasMuseSubscription:false);
     return agentReadiness(name,item,{env,hasLiveSubscription,lastSeen,now});
   }
-  if(['gemini_api','openai_api','anthropic_api'].includes(kind)){
+  if(['gemini_api','openai_api','anthropic_api','opencode_go'].includes(kind)){
     if(item.enabled!==true||item.api_usage_authorized!==true)return [false,'disabled'];
     if(typeof item.key_env!=='string'||!env[item.key_env])return [false,'missing_credential'];
     return [true,'ready'];
