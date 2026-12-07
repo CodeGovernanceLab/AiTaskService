@@ -226,7 +226,7 @@ function tierEntry(routing,scenarioId,tier,provider){
   return entry;
 }
 
-export function decideRoute(routing,request,{project,providerReady,providerMode,entryReady,providerCapabilities,log}={}){
+export function decideRoute(routing,request,{project,providerReady,providerMode,entryReady,providerCapabilities,providerHealth,log}={}){
   routing=validateRoutingConfig(routing);
   const scenarioId=request.scenario;
   if(typeof scenarioId!=='string'||!Object.hasOwn(routing.scenarios,scenarioId))fail('scenario is not configured for this project');
@@ -236,6 +236,7 @@ export function decideRoute(routing,request,{project,providerReady,providerMode,
   if(request.mode!=null && request.mode!=='auto' && normalizeMode(request.mode)!==effectiveMode)fail('request mode does not match scenario mode');
   const category=configured.category??null;
   const skips=[];
+  const coolingDownCandidates=[];
   const imageRequest=requestHasImage(request);
   // Capability and tier checks are readiness-independent so the same ordered
   // candidate set can be reused for claim-timeout handoff fallbacks.
@@ -263,11 +264,7 @@ export function decideRoute(routing,request,{project,providerReady,providerMode,
     }
     return {provider,model,reasoning_effort:entry.reasoning_effort};
   };
-  for(const provider of configured.providers){
-    const eligible=candidate(provider,true);
-    if(eligible.skip){skips.push(`skip:${provider}:${eligible.skip}`);continue;}
-    const [ready,detail]=providerReady(provider);
-    if(!ready){skips.push(`skip:${provider}:${detail}`);continue;}
+  const buildDecision=(provider,eligible,extraNote=null)=>{
     const {model,reasoning_effort}=eligible;
     if(Object.hasOwn(request,'model')&&request.model!==model)fail('model does not match complexity tier');
     const fallbacks=[];
@@ -279,11 +276,35 @@ export function decideRoute(routing,request,{project,providerReady,providerMode,
     let reason=`scenario:${scenarioId};tier:${tier};mode:${effectiveMode}`;
     if(category)reason=`category:${category};`+reason;
     if(skips.length)reason+=';'+skips.join(';');
+    if(extraNote)reason+=';'+extraNote;
     const decision={provider,scenario:scenarioId,category,tier,model,reasoning_effort,mode:effectiveMode,reason,fallbacks};
     const payload={event:'task_routing',project_masked:maskProject(project),provider:decision.provider,mode:decision.mode,category:decision.category,
       tier:decision.tier,model:decision.model,effort:decision.reasoning_effort,reason:decision.reason,scenario:decision.scenario};
     (log??console).info?.(JSON.stringify(payload));
     return decision;
+  };
+  for(const provider of configured.providers){
+    const eligible=candidate(provider,true);
+    if(eligible.skip){skips.push(`skip:${provider}:${eligible.skip}`);continue;}
+    const [ready,detail]=providerReady(provider);
+    if(!ready){
+      if(typeof detail==='string'&&detail.startsWith('cooldown:')){
+        const info=typeof providerHealth==='function'?providerHealth(provider):null;
+        coolingDownCandidates.push({
+          provider,
+          eligible,
+          cooldownUntil:Number.isFinite(info?.cooldownUntil)?info.cooldownUntil:Number.POSITIVE_INFINITY,
+        });
+      }
+      skips.push(`skip:${provider}:${detail}`);
+      continue;
+    }
+    return buildDecision(provider,eligible);
+  }
+  if(coolingDownCandidates.length){
+    coolingDownCandidates.sort((a,b)=>a.cooldownUntil-b.cooldownUntil);
+    const chosen=coolingDownCandidates[0];
+    return buildDecision(chosen.provider,chosen.eligible,`half_open:${chosen.provider}`);
   }
   fail('no ready provider for scenario');
 }
@@ -291,10 +312,11 @@ export function decideRoute(routing,request,{project,providerReady,providerMode,
 // Named agents that may register MCP event subscriptions (Dot always; Muse when not using webhook_trigger).
 export const EVENT_AGENTS=new Set(['dot','muse']);
 
-export function providerReadiness(name,{env={},configuredProviders={},activeSubscriptions=null,hasDotSubscription=false,hasMuseSubscription=false,lastSeen=null,now}={}){
+export function providerReadiness(name,{env={},configuredProviders={},activeSubscriptions=null,hasDotSubscription=false,hasMuseSubscription=false,lastSeen=null,now,health=null}={}){
   const item=configuredProviders[name];
   if(!item)return [false,'not_configured'];
   const kind=item.type;
+  let staticResult=[false,'unsupported'];
   if(AGENT_PROVIDER_TYPES.has(kind)){
     const hasLiveSubscription=activeSubscriptions!==null
       ?(activeSubscriptions instanceof Set
@@ -303,19 +325,19 @@ export function providerReadiness(name,{env={},configuredProviders={},activeSubs
           ?Boolean(activeSubscriptions.get(name))
           :Object.hasOwn(activeSubscriptions,name)&&Boolean(activeSubscriptions[name]))
       :(kind==='dot_events'?hasDotSubscription:kind==='muse'?hasMuseSubscription:false);
-    return agentReadiness(name,item,{env,hasLiveSubscription,lastSeen,now});
+    staticResult=agentReadiness(name,item,{env,hasLiveSubscription,lastSeen,now});
+  }else if(['gemini_api','openai_api','anthropic_api','opencode_go'].includes(kind)){
+    if(item.enabled!==true||item.api_usage_authorized!==true)staticResult=[false,'disabled'];
+    else if(typeof item.key_env!=='string'||!env[item.key_env])staticResult=[false,'missing_credential'];
+    else staticResult=[true,'ready'];
+  }else if(kind==='chatgpt_plan_oauth'){
+    if(item.plan_usage_authorized!==true)staticResult=[false,'disabled'];
+    else if(typeof item.token_env!=='string'||!env[item.token_env])staticResult=[false,'missing_credential'];
+    else staticResult=[true,'ready'];
   }
-  if(['gemini_api','openai_api','anthropic_api','opencode_go'].includes(kind)){
-    if(item.enabled!==true||item.api_usage_authorized!==true)return [false,'disabled'];
-    if(typeof item.key_env!=='string'||!env[item.key_env])return [false,'missing_credential'];
-    return [true,'ready'];
-  }
-  if(kind==='chatgpt_plan_oauth'){
-    if(item.plan_usage_authorized!==true)return [false,'disabled'];
-    if(typeof item.token_env!=='string'||!env[item.token_env])return [false,'missing_credential'];
-    return [true,'ready'];
-  }
-  return [false,'unsupported'];
+  if(!staticResult[0])return staticResult;
+  if(health?.coolingDown===true)return [false,`cooldown:${health.reason||'unavailable'}`];
+  return staticResult;
 }
 
 export function admittedProviders(policy){

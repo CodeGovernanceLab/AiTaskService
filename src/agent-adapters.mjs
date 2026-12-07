@@ -1,6 +1,7 @@
 // Platform-specific asynchronous wake adapters for named agent providers.
 // Triggers carry task identifiers only; agents pull materials and report via OAuth MCP.
 import {callbackURL} from './webhooks.mjs';
+import {classifyRejectionCooldown,parseRetryAfterSeconds} from './provider-health.mjs';
 
 const ENV_KEY = /^[A-Z][A-Z0-9_]{0,127}$/;
 const CLAUDE_ROUTINE_PATH = /^\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/;
@@ -14,8 +15,8 @@ function validateGitRef(ref) {
   return ref;
 }
 
-const rejected = (message = 'agent trigger rejected') => {
-  throw Object.assign(new Error(message), {name: 'SubmissionRejected'});
+const rejected = (message = 'agent trigger rejected', meta = {}) => {
+  throw Object.assign(new Error(message), {name: 'SubmissionRejected', ...meta});
 };
 const invalid = (message) => {
   throw Object.assign(new Error(message), {name: 'ValueError'});
@@ -369,11 +370,16 @@ export async function wakeAgent(env, name, event, remainingSeconds = 30, _existi
     signal: AbortSignal.timeout(Math.max(1, Math.floor(Math.min(30, remainingSeconds) * 1000))),
     body,
   });
+  const retryAfterSeconds = parseRetryAfterSeconds(reply.headers);
   await reply.body?.cancel();
   if (reply.status >= 200 && reply.status < 300) {
     return {task_id: event.task_id, acceptance, model_verification: 'unavailable'};
   }
   // 5xx/timeouts may follow an accepted run; never blindly resubmit.
   if (reply.status >= 500) throw Error('agent trigger acceptance unknown');
-  rejected();
+  rejected('agent trigger rejected', {
+    httpStatus: reply.status,
+    cooldownCategory: classifyRejectionCooldown(reply.status),
+    retryAfterSeconds,
+  });
 }

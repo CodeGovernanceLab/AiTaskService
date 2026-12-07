@@ -20,6 +20,8 @@ export async function resolveTaskSubmission({
   usesRouting,
   isSubscribed,
   lastSeen,
+  providerHealth,
+  onProviderRejection,
   denied,
   invalid,
 }) {
@@ -47,7 +49,9 @@ export async function resolveTaskSubmission({
           configuredProviders: configured,
           activeSubscriptions,
           lastSeen: typeof lastSeen === 'function' ? lastSeen(name) : null,
+          health: typeof providerHealth === 'function' ? providerHealth(name) : null,
         }),
+        providerHealth: typeof providerHealth === 'function' ? providerHealth : undefined,
         providerCapabilities: (name) => agentCapabilities(env, name),
         entryReady: (name, entry, tier, effectiveMode) => {
           if (effectiveMode === 'api') {
@@ -75,7 +79,36 @@ export async function resolveTaskSubmission({
       });
       fallbacks = decision.fallbacks ?? [];
       if (decision.mode === 'api') {
-        decision.model = await selectAPIModel(env, decision.provider, request, decision, policy.models[decision.provider]);
+        try {
+          decision.model = await selectAPIModel(env, decision.provider, request, decision, policy.models[decision.provider]);
+        } catch (err) {
+          if (err?.name !== 'SubmissionRejected' || !fallbacks.length) throw err;
+          onProviderRejection?.(decision.provider, err);
+          let promoted = null;
+          for (let i = 0; i < fallbacks.length; i += 1) {
+            const fb = fallbacks[i];
+            const [fbReady] = providerReadiness(fb.provider, {
+              env,
+              configuredProviders: configured,
+              health: typeof providerHealth === 'function' ? providerHealth(fb.provider) : null,
+            });
+            if (!fbReady) continue;
+            try {
+              const fbDecision = {...decision, provider: fb.provider, model: fb.model, reasoning_effort: fb.reasoning_effort};
+              const fbModel = await selectAPIModel(env, fb.provider, request, fbDecision, policy.models[fb.provider]);
+              apiConfiguration(env, fb.provider, {...request, mode: 'api', model: fbModel, complexity: decision.tier, reasoning_effort: fb.reasoning_effort});
+              promoted = {provider: fb.provider, model: fbModel, reasoning_effort: fb.reasoning_effort, remaining: fallbacks.slice(i + 1)};
+              break;
+            } catch (fbErr) {
+              if (fbErr?.name === 'SubmissionRejected') onProviderRejection?.(fb.provider, fbErr);
+            }
+          }
+          if (!promoted) throw err;
+          decision.provider = promoted.provider;
+          decision.model = promoted.model;
+          decision.reasoning_effort = promoted.reasoning_effort;
+          fallbacks = promoted.remaining;
+        }
       }
     } catch (e) {
       if (e.name === 'RoutingError' && e.message === 'no ready provider for scenario') denied(e.message);

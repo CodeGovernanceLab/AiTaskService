@@ -95,7 +95,7 @@ try{
   assert.deepEqual(config.PROJECT_CONTEXTS,{});assert.deepEqual(config.PROJECT_POLICIES,{});
   const agents=config.AGENT_PROVIDERS;
   assert.deepEqual(agents,{
-    opencode:{type:'github_dispatch',enabled:true,url:'https://api.github.com/repos/example-org/ExampleProject/actions/workflows/opencode-agent.yml/dispatches',ref:'main',key_env:'AI_SERVICE_GITHUB_DISPATCH_TOKEN',capabilities:{image_input:false}},
+    opencode:{type:'cloudflare_workflow',enabled:true,binding:'OPENCODE_WORKFLOW',base_url:'https://opencode.ai/inference/go/openai/v1',key_env:'AI_SERVICE_OPENCODE_GO_API_KEY',fallback_models:['qwen4-max','kimi-k3.1-pro','deepseek-v4-pro','glm-5.3'],capabilities:{image_input:true}},
     clauderoutine:{type:'claude_routine',enabled:false,url:'https://api.anthropic.com/v1/claude_code/routines/trig_CONFIGURE/fire',key_env:'AI_SERVICE_CLAUDE_ROUTINE_KEY'},
     claudeduet:{type:'claudeduet',enabled:false,capabilities:{image_input:false}},
     spark:{type:'gemini_spark',enabled:false,capabilities:{image_input:false}},
@@ -108,7 +108,7 @@ try{
   assert.equal(config.API_PROVIDERS.openai.type,'openai_api');assert.equal(config.API_PROVIDERS.openai.enabled,false);
   assert.equal(config.API_PROVIDERS.claude.type,'anthropic_api');assert.equal(config.API_PROVIDERS.claude.enabled,false);
   assert.equal(config.API_PROVIDERS['gemini'].type,'gemini_api');
-  assert.equal(agents.opencode.enabled,true);assert.equal(agents.opencode.type,'github_dispatch');
+  assert.equal(agents.opencode.enabled,true);assert.equal(agents.opencode.type,'cloudflare_workflow');
   assert.throws(()=>nativeConfiguration(config,'opencode'));
   assert.equal(agents.clauderoutine.enabled,false);assert.equal(agents.clauderoutine.type,'claude_routine');
   assert.throws(()=>nativeConfiguration(config,'clauderoutine'));
@@ -393,6 +393,7 @@ try{
     nativeReply=reply;const before=nativeCalls.length,t=await submit(provider+'-'+reply,{...taskRequest,profile:provider,model:'configured-bot'});
     await until(async()=> (await get(t.id)).status===expected);await worker.alarmProbe('tick');assert.equal(nativeCalls.length,before+1);
    }
+   await worker.clearProviderHealth();
   });
  }
  await test('same-subscription batch increments and resets the current failure count',async()=>{
@@ -832,7 +833,7 @@ try{
     assert.ok(nativeCalls.slice(before).some(event=>event.task_id===task.id&&event.change==='requested'));
     const statuses=await worker.eventStatuses(project,task.id);
     assert.ok(statuses.includes('reassigned'));assert.ok(!statuses.includes('failed'));
-  }finally{nativeReply=200;}
+   }finally{nativeReply=200;await worker.clearProviderHealth();}
  });
  await test('handoff skips a push fallback whose outbound trigger is invalid',async()=>{
   const nowSec=()=>Date.now()/1000;

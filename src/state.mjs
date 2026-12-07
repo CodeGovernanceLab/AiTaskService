@@ -3,8 +3,9 @@ import {imageMaterials} from './image-materials.mjs';
 import {workerContext} from './projects.mjs';
 import {callbackURL,signingKey,signedHeaders} from './webhooks.mjs';
 import {callbackHost,classifyDelivery,emitEventLog,shortSubscriptionId} from './delivery-log.mjs';
-import {executeAPI} from './api.mjs';
+import {apiConfiguration,apiModelCandidates,executeAPI,selectAPIModel} from './api.mjs';
 import {CompletionWebhooks} from './completion-webhooks.mjs';
+import {getProviderHealth,initializeProviderHealth,listProviderHealth,recordProviderFailure,recordProviderSuccess} from './provider-health.mjs';
 import {agentCapabilities,claimTimeoutSeconds,eventSubscriptionProviders,usesEventSubscription,usesOutboundTrigger,usesPullPoll,validateAgentProviders,validateAgentTrigger,wakeAgent} from './agent-adapters.mjs';
 import {loadProjectPolicies} from './policies.mjs';
 import {resolveTaskSubmission} from './task-admission.mjs';
@@ -122,6 +123,7 @@ export class TaskStore extends DurableObject {
       status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt REAL NOT NULL DEFAULT 0, PRIMARY KEY(route,seq));`);
     initializeTaskMetadata(this.sql);
+    initializeProviderHealth(this.sql);
     // Local M1 stores may predate canonical report preservation. Never invent a
     // report body for old rows: the lost numeric lexemes cannot be recovered.
     if (!this.sql.exec("PRAGMA table_info(tasks)").toArray().some((column) => column.name === "report_json")) {
@@ -247,6 +249,18 @@ export class TaskStore extends DurableObject {
       usesRouting,
       isSubscribed: (candidate) => this.#liveSubscription(owner, candidate),
       lastSeen: (candidate) => this.#presence(owner, candidate),
+      providerHealth: (candidate) => getProviderHealth(this.sql, candidate, now()),
+      onProviderRejection: (candidate, err) => {
+        if (err?.cooldownCategory) {
+          recordProviderFailure(this.sql, candidate, {
+            reason: err.cooldownCategory,
+            httpStatus: err.httpStatus ?? null,
+            retryAfterSeconds: err.retryAfterSeconds ?? null,
+            nowSec: now(),
+            env: this.env,
+          });
+        }
+      },
       denied,
       invalid,
     });
@@ -270,7 +284,7 @@ export class TaskStore extends DurableObject {
       if (count >= policy.max_active) conflict("project active task quota exhausted");
       const taskId = crypto.randomUUID();
       const routedAgent = usesRouting && request.mode === "agent";
-      const storedFallbacks = routedAgent && Array.isArray(resolved.fallbacks) && resolved.fallbacks.length
+      const storedFallbacks = usesRouting && Array.isArray(resolved.fallbacks) && resolved.fallbacks.length
         ? JSON.stringify(resolved.fallbacks) : null;
       this.sql.exec("INSERT INTO tasks(id,owner,idem,digest,provider,request,status,created,updated,deadline,fallbacks,assigned_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         taskId, owner, idempotencyKey, requestDigest, provider, body, "queued", timestamp, timestamp, timestamp + timeout,
@@ -508,7 +522,7 @@ export class TaskStore extends DurableObject {
   // project admission of provider and model, live readiness, a valid outbound
   // trigger for push providers, and the capabilities the task now needs
   // (including images added through follow-up messages).
-  async #handoffReady(owner, taskId, fallback, request, timestamp) {
+  async #handoffReady(owner, taskId, fallback, request, timestamp, {allowCooldown = false} = {}) {
     const provider = fallback.provider;
     let policy;
     try { policy = this.#policy(owner); } catch { return false; }
@@ -524,6 +538,7 @@ export class TaskStore extends DurableObject {
       activeSubscriptions: active ? new Set([provider]) : new Set(),
       lastSeen: this.#presence(owner, provider),
       now: timestamp,
+      health: allowCooldown ? null : getProviderHealth(this.sql, provider, timestamp),
     });
     if (!ready) return false;
     if (agentCapabilities(this.env, provider).image_input !== false) return true;
@@ -535,6 +550,7 @@ export class TaskStore extends DurableObject {
   }
 
   async #chooseFallback(task, fallbacks, request, timestamp) {
+    const cooled = [];
     for (let i = 0; i < fallbacks.length; i += 1) {
       const fallback = fallbacks[i];
       if (!fallback || typeof fallback.provider !== 'string' || typeof fallback.model !== 'string' ||
@@ -546,6 +562,14 @@ export class TaskStore extends DurableObject {
       if (await this.#handoffReady(task.owner, task.id, fallback, request, timestamp)) {
         return {chosen: fallback, index: i};
       }
+      const health = getProviderHealth(this.sql, fallback.provider, timestamp);
+      if (health.coolingDown && await this.#handoffReady(task.owner, task.id, fallback, request, timestamp, {allowCooldown: true})) {
+        cooled.push({chosen: fallback, index: i, cooldownUntil: health.cooldownUntil});
+      }
+    }
+    if (cooled.length) {
+      cooled.sort((a, b) => a.cooldownUntil - b.cooldownUntil);
+      return {chosen: cooled[0].chosen, index: cooled[0].index};
     }
     return null;
   }
@@ -580,6 +604,84 @@ export class TaskStore extends DurableObject {
       this.sql.exec("INSERT INTO events(task_id,status,created) VALUES(?,?,?)", task.id, 'reassigned', at);
       return {targetPull};
     });
+  }
+
+  async #handoffApiReady(owner, fallback, request, timestamp) {
+    const provider = fallback.provider;
+    let policy;
+    try { policy = this.#policy(owner); } catch { return null; }
+    if (!admittedProviders(policy).has(provider)) return null;
+    const configured = {...(this.env.AGENT_PROVIDERS ?? {}), ...(this.env.API_PROVIDERS ?? {})};
+    const [ready] = providerReadiness(provider, {
+      env: this.env,
+      configuredProviders: configured,
+      now: timestamp,
+      health: getProviderHealth(this.sql, provider, timestamp),
+    });
+    if (!ready) return null;
+    const admittedModels = policy.models?.[provider];
+    if (!Array.isArray(admittedModels) || !admittedModels.length) return null;
+    const tier = request?.complexity ?? 'standard';
+    const probeRequest = {...request, mode: 'api', complexity: tier, reasoning_effort: fallback.reasoning_effort};
+    delete probeRequest.model;
+    const decision = {provider, model: fallback.model, tier, reasoning_effort: fallback.reasoning_effort};
+    let model;
+    try {
+      const candidates = apiModelCandidates(this.env, provider, probeRequest, decision, admittedModels);
+      if (!candidates.length) return null;
+      model = await selectAPIModel(this.env, provider, probeRequest, {...decision, model: candidates[0]}, admittedModels);
+      if (!admittedModels.includes(model)) return null;
+      apiConfiguration(this.env, provider, {...probeRequest, model});
+    } catch (err) {
+      if (err?.name === 'SubmissionRejected' && err.cooldownCategory) {
+        recordProviderFailure(this.sql, provider, {
+          reason: err.cooldownCategory,
+          httpStatus: err.httpStatus ?? null,
+          retryAfterSeconds: err.retryAfterSeconds ?? null,
+          nowSec: timestamp,
+          env: this.env,
+        });
+      }
+      return null;
+    }
+    return {provider, model, reasoning_effort: fallback.reasoning_effort};
+  }
+
+  async #handoffApiTask(task, {timestamp}) {
+    if (task.deadline <= timestamp || !task.fallbacks) return null;
+    let fallbacks;
+    try { fallbacks = JSON.parse(task.fallbacks); } catch { return null; }
+    if (!Array.isArray(fallbacks) || !fallbacks.length) return null;
+    let request;
+    try { request = JSON.parse(task.request); } catch { return null; }
+    for (let i = 0; i < fallbacks.length; i += 1) {
+      const fb = fallbacks[i];
+      if (!fb || typeof fb.provider !== 'string' || typeof fb.model !== 'string' ||
+          !['low', 'medium', 'high'].includes(fb.reasoning_effort)) continue;
+      const chosen = await this.#handoffApiReady(task.owner, fb, request, timestamp);
+      if (!chosen) continue;
+      const remaining = fallbacks.slice(i + 1);
+      return this.ctx.storage.transactionSync(() => {
+        const row = this.#row(task.owner, task.id);
+        if (row.cancel_sent || row.status !== 'submitting' || row.provider !== task.provider) return null;
+        const rewritten = serialize(replaceFields(parseJson(row.request), {
+          model: nodeFrom(chosen.model),
+          reasoning_effort: nodeFrom(chosen.reasoning_effort),
+        }));
+        const at = now();
+        this.sql.exec(
+          'UPDATE tasks SET provider=?,request=?,fallbacks=?,updated=?,status=?,handle=NULL,error=NULL WHERE id=?',
+          chosen.provider, rewritten, remaining.length ? JSON.stringify(remaining) : null, at, 'queued', task.id,
+        );
+        this.sql.exec("INSERT INTO events(task_id,status,created) VALUES(?,?,?)", task.id, 'reassigned', at);
+        return chosen;
+      });
+    }
+    return null;
+  }
+
+  providerHealth() {
+    return listProviderHealth(this.sql, now());
   }
 
   async #handoffTask(task, {timestamp, force = false} = {}) {
@@ -890,7 +992,7 @@ export class TaskStore extends DurableObject {
     await this.#startCompletionDelivery();
     // Marked durably before sending. Lost receipts never cause a second routine run.
     for(const task of nativeJobs){
-      let status='accepted',handle;
+      let status='accepted',handle,rejectedErr=null;
       try{
         const current=this.#row(task.owner,task.id);
         if(task.change==='requested'&&(current.status==='cancel_requested'||task.deadline<=now())){
@@ -899,8 +1001,21 @@ export class TaskStore extends DurableObject {
         let prior=null;
         try{prior=current.handle?JSON.parse(current.handle):null;}catch{prior=null;}
         handle=await wakeAgent(this.env,task.provider,{task_id:task.id,project:task.owner,change:task.change,revision:task.revision},task.change==='requested'?task.deadline-now():30,prior);
-      }catch(e){status=e.name==='SubmissionRejected'?'rejected':'outcome_unknown';}
+        recordProviderSuccess(this.sql,task.provider,now());
+      }catch(e){
+        status=e.name==='SubmissionRejected'?'rejected':'outcome_unknown';
+        if(status==='rejected')rejectedErr=e;
+      }
       finally{this.nativeInFlight.delete(task.id);}
+      if(status==='rejected'&&rejectedErr?.cooldownCategory){
+        recordProviderFailure(this.sql,task.provider,{
+          reason:rejectedErr.cooldownCategory,
+          httpStatus:rejectedErr.httpStatus??null,
+          retryAfterSeconds:rejectedErr.retryAfterSeconds??null,
+          nowSec:now(),
+          env:this.env,
+        });
+      }
       // A definitively rejected push wake hands off now, but only when a ready
       // fallback exists. Ambiguous wakes stay outcome_unknown and wait for the
       // unclaimed claim timeout instead of risking a duplicate routine run.
@@ -949,13 +1064,40 @@ export class TaskStore extends DurableObject {
         this.apiInFlight.delete(task.id);
         continue;
       }
-      let result,error;
+      let result,error,rejectedErr=null;
       try{
         result=await executeAPI(this.env,task.provider,JSON.parse(task.request),task.deadline-now());
-        if(result.status==='completed'&&!await outputValid(JSON.parse(task.request).output_schema,valueOf(result.output))){
-          result={...result,status:'invalid_output',output:null};error='output_schema_mismatch';
+        if(result.status==='completed'){
+          recordProviderSuccess(this.sql,task.provider,now());
+          if(!await outputValid(JSON.parse(task.request).output_schema,valueOf(result.output))){
+            result={...result,status:'invalid_output',output:null};error='output_schema_mismatch';
+          }
         }
-      }catch(e){result={status:e.name==='SubmissionRejected'?'failed':'outcome_unknown',output:null};error=e.name==='SubmissionRejected'?'submission_rejected':'acceptance_unknown';}
+      }catch(e){
+        if(e.name==='SubmissionRejected'){
+          rejectedErr=e;
+          result={status:'failed',output:null};error='submission_rejected';
+        }else{
+          result={status:'outcome_unknown',output:null};error='acceptance_unknown';
+        }
+      }
+      if(rejectedErr?.cooldownCategory){
+        recordProviderFailure(this.sql,task.provider,{
+          reason:rejectedErr.cooldownCategory,
+          httpStatus:rejectedErr.httpStatus??null,
+          retryAfterSeconds:rejectedErr.retryAfterSeconds??null,
+          nowSec:now(),
+          env:this.env,
+        });
+      }
+      if(rejectedErr?.cooldownCategory&&task.fallbacks){
+        const handed=await this.#handoffApiTask(task,{timestamp:now()});
+        if(handed){
+          this.apiInFlight.delete(task.id);
+          await this.#wake(Date.now()+10);
+          continue;
+        }
+      }
       this.ctx.storage.transactionSync(()=>{
         const current=this.#row(task.owner,task.id);
         if(!['submitting','cancel_requested'].includes(current.status))return;
