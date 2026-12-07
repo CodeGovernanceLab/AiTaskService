@@ -82,8 +82,9 @@ export async function resolveTaskSubmission({
         try {
           decision.model = await selectAPIModel(env, decision.provider, request, decision, policy.models[decision.provider]);
         } catch (err) {
-          if (err?.name !== 'SubmissionRejected' || !fallbacks.length) throw err;
+          if (err?.name !== 'SubmissionRejected' || !err.cooldownCategory) throw err;
           onProviderRejection?.(decision.provider, err);
+          if (!fallbacks.length) throw err;
           let promoted = null;
           for (let i = 0; i < fallbacks.length; i += 1) {
             const fb = fallbacks[i];
@@ -100,7 +101,7 @@ export async function resolveTaskSubmission({
               promoted = {provider: fb.provider, model: fbModel, reasoning_effort: fb.reasoning_effort, remaining: fallbacks.slice(i + 1)};
               break;
             } catch (fbErr) {
-              if (fbErr?.name !== 'SubmissionRejected') throw fbErr;
+              if (fbErr?.name !== 'SubmissionRejected' || !fbErr.cooldownCategory) throw fbErr;
               onProviderRejection?.(fb.provider, fbErr);
             }
           }

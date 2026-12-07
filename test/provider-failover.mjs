@@ -288,6 +288,7 @@ function describeMiniflareFailover() {
           if (req.url.startsWith('https://generativelanguage.googleapis.com/')) {
             if (req.method === 'GET') {
               if (geminiMode === 'probe_402') return new Response('no balance', {status: 402});
+              if (geminiMode === 'probe_400') return new Response('bad request', {status: 400});
               return Response.json({name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent']});
             }
             if (geminiMode === '429') return new Response('rate limit', {status: 429});
@@ -458,5 +459,25 @@ function describeMiniflareFailover() {
     assert.equal(gemHealth.coolingDown, true);
     assert.equal(gemHealth.reason, 'billing_exhausted');
     assert.equal(gemHealth.httpStatus, 402);
+  });
+
+  test('submit-time selectAPIModel 400 fails closed without fallback promotion or cooldown', async () => {
+    await rpc('clearHealthForTest');
+    calls.length = 0;
+    geminiMode = 'probe_400';
+    opencodeMode = 'ok';
+
+    const reqBody = JSON.stringify({
+      scenario: 'api_submit_probe_failover',
+      objective: 'submit probe 400',
+      materials: [],
+      output_schema: {type: 'object', properties: {ok: {type: 'boolean'}, source: {type: 'string'}}, required: ['ok', 'source']},
+    });
+
+    await assert.rejects(() => rpc('submit', project, 'submit-probe-400', reqBody), /execution mode is unavailable/);
+    assert.equal(calls.some((u) => u.startsWith('https://opencode.ai/')), false);
+    const health = await rpc('providerHealth');
+    const gemHealth = health.find((h) => h.provider === 'gemini_tiered');
+    assert.equal(gemHealth?.coolingDown ?? false, false);
   });
 }
