@@ -59,6 +59,20 @@ function resolveCooldownSeconds({reason, retryAfterSeconds = null, consecutiveFa
   return Math.min(MAX_COOLDOWN_SECONDS, base * multiplier);
 }
 
+function formatHealthRow(row, nowSec) {
+  const coolingDown = row.status === 'cooldown' && Number(row.cooldown_until) > nowSec;
+  return {
+    provider: row.provider,
+    status: coolingDown ? 'cooldown' : 'healthy',
+    coolingDown,
+    reason: coolingDown ? (row.reason ?? 'unavailable') : null,
+    httpStatus: Number.isInteger(row.http_status) ? row.http_status : null,
+    cooldownUntil: coolingDown ? Number(row.cooldown_until) : 0,
+    consecutiveFailures: Number.isInteger(row.consecutive_failures) ? row.consecutive_failures : 0,
+    updatedAt: Number.isFinite(row.updated_at) ? Number(row.updated_at) : null,
+  };
+}
+
 export function getProviderHealth(sql, provider, nowSec = Date.now() / 1000) {
   const row = sql.exec(
     'SELECT provider,status,reason,http_status,cooldown_until,consecutive_failures,updated_at FROM provider_health WHERE provider=?',
@@ -76,17 +90,7 @@ export function getProviderHealth(sql, provider, nowSec = Date.now() / 1000) {
       updatedAt: null,
     };
   }
-  const coolingDown = row.status === 'cooldown' && Number(row.cooldown_until) > nowSec;
-  return {
-    provider: row.provider,
-    status: coolingDown ? 'cooldown' : 'healthy',
-    coolingDown,
-    reason: coolingDown ? (row.reason ?? 'unavailable') : null,
-    httpStatus: Number.isInteger(row.http_status) ? row.http_status : null,
-    cooldownUntil: coolingDown ? Number(row.cooldown_until) : 0,
-    consecutiveFailures: Number.isInteger(row.consecutive_failures) ? row.consecutive_failures : 0,
-    updatedAt: Number.isFinite(row.updated_at) ? Number(row.updated_at) : null,
-  };
+  return formatHealthRow(row, nowSec);
 }
 
 export function recordProviderFailure(
@@ -142,17 +146,5 @@ export function recordProviderSuccess(sql, provider, nowSec = Date.now() / 1000)
 export function listProviderHealth(sql, nowSec = Date.now() / 1000) {
   return sql.exec(
     'SELECT provider,status,reason,http_status,cooldown_until,consecutive_failures,updated_at FROM provider_health ORDER BY provider ASC',
-  ).toArray().map((row) => {
-    const coolingDown = row.status === 'cooldown' && Number(row.cooldown_until) > nowSec;
-    return {
-      provider: row.provider,
-      status: coolingDown ? 'cooldown' : 'healthy',
-      coolingDown,
-      reason: coolingDown ? (row.reason ?? 'unavailable') : null,
-      httpStatus: Number.isInteger(row.http_status) ? row.http_status : null,
-      cooldownUntil: coolingDown ? Number(row.cooldown_until) : 0,
-      consecutiveFailures: Number.isInteger(row.consecutive_failures) ? row.consecutive_failures : 0,
-      updatedAt: Number.isFinite(row.updated_at) ? Number(row.updated_at) : null,
-    };
-  });
+  ).toArray().map((row) => formatHealthRow(row, nowSec));
 }

@@ -11,18 +11,21 @@ const TIERS = {
   simple: {
     opencode_api: {model: 'glm-5.3', reasoning_effort: 'low'},
     gemini: {model: 'gemini-2.5-flash', reasoning_effort: 'low'},
+    gemini_tiered: {model: 'gemini-2.5-flash', reasoning_effort: 'low'},
     clauderoutine: {model: 'claude-routine-model', reasoning_effort: 'low'},
     claudeduet: {model: 'claude-duet-model', reasoning_effort: 'low'},
   },
   standard: {
     opencode_api: {model: 'glm-5.3', reasoning_effort: 'medium'},
     gemini: {model: 'gemini-2.5-flash', reasoning_effort: 'medium'},
+    gemini_tiered: {model: 'gemini-2.5-flash', reasoning_effort: 'medium'},
     clauderoutine: {model: 'claude-routine-model', reasoning_effort: 'medium'},
     claudeduet: {model: 'claude-duet-model', reasoning_effort: 'medium'},
   },
   complex: {
     opencode_api: {model: 'glm-5.3', reasoning_effort: 'high'},
     gemini: {model: 'gemini-2.5-flash', reasoning_effort: 'high'},
+    gemini_tiered: {model: 'gemini-2.5-flash', reasoning_effort: 'high'},
     clauderoutine: {model: 'claude-routine-model', reasoning_effort: 'high'},
     claudeduet: {model: 'claude-duet-model', reasoning_effort: 'high'},
   },
@@ -36,6 +39,12 @@ const ROUTING = {
       category: 'ops',
       mode: 'api',
       providers: ['opencode_api', 'gemini'],
+      matching: {default_complexity: 'simple'},
+    },
+    api_submit_probe_failover: {
+      category: 'ops',
+      mode: 'api',
+      providers: ['gemini_tiered', 'opencode_api'],
       matching: {default_complexity: 'simple'},
     },
     agent_failover: {
@@ -206,12 +215,14 @@ function describeMiniflareFailover() {
       providers: {
         api: 'opencode_api',
         'api:gemini': 'gemini',
+        'api:gemini_tiered': 'gemini_tiered',
         agent: 'clauderoutine',
         'agent:duet': 'claudeduet',
       },
       models: {
         opencode_api: ['glm-5.3'],
         gemini: ['gemini-2.5-flash'],
+        gemini_tiered: ['gemini-2.5-flash'],
         clauderoutine: ['claude-routine-model'],
         claudeduet: ['claude-duet-model'],
       },
@@ -240,6 +251,14 @@ function describeMiniflareFailover() {
           API_PROVIDERS: {
             opencode_api: {type: 'opencode_go', enabled: true, api_usage_authorized: true, key_env: 'OC_KEY', model: 'glm-5.3'},
             gemini: {type: 'gemini_api', enabled: true, api_usage_authorized: true, key_env: 'GEM_KEY', model: 'gemini-2.5-flash'},
+            gemini_tiered: {
+              type: 'gemini_api',
+              enabled: true,
+              api_usage_authorized: true,
+              key_env: 'GEM_KEY',
+              model: 'gemini-2.5-flash',
+              tier_models: {simple: ['gemini-2.5-flash'], standard: ['gemini-2.5-flash'], complex: ['gemini-2.5-flash']},
+            },
           },
           AGENT_PROVIDERS: {
             clauderoutine: {
@@ -267,6 +286,10 @@ function describeMiniflareFailover() {
             });
           }
           if (req.url.startsWith('https://generativelanguage.googleapis.com/')) {
+            if (req.method === 'GET') {
+              if (geminiMode === 'probe_402') return new Response('no balance', {status: 402});
+              return Response.json({name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent']});
+            }
             if (geminiMode === '429') return new Response('rate limit', {status: 429});
             return Response.json({
               modelVersion: 'gemini-2.5-flash',
@@ -405,5 +428,35 @@ function describeMiniflareFailover() {
     const t2 = await rpc('submit', project, 'agent-403-second', reqBody);
     assert.equal(t2.provider, 'claudeduet');
     assert.equal(calls.slice(callsBefore).some((u) => u.includes('/claude_code/routines/')), false);
+  });
+
+  test('submit-time selectAPIModel 402 promotes fallback immediately and records primary cooldown', async () => {
+    await rpc('clearHealthForTest');
+    calls.length = 0;
+    geminiMode = 'probe_402';
+    opencodeMode = 'ok';
+
+    const reqBody = JSON.stringify({
+      scenario: 'api_submit_probe_failover',
+      objective: 'submit probe failover',
+      materials: [],
+      output_schema: {type: 'object', properties: {ok: {type: 'boolean'}, source: {type: 'string'}}, required: ['ok', 'source']},
+    });
+
+    const t1 = await rpc('submit', project, 'submit-probe-402', reqBody);
+    assert.equal(t1.provider, 'opencode_api');
+
+    const done1 = await waitUntil(async () => {
+      const row = await rpc('get', project, t1.id);
+      return row.status === 'completed' ? row : null;
+    });
+    assert.equal(done1.provider, 'opencode_api');
+    assert.deepEqual(done1.output, {ok: true, source: 'opencode'});
+
+    const health = await rpc('providerHealth');
+    const gemHealth = health.find((h) => h.provider === 'gemini_tiered');
+    assert.equal(gemHealth.coolingDown, true);
+    assert.equal(gemHealth.reason, 'billing_exhausted');
+    assert.equal(gemHealth.httpStatus, 402);
   });
 }

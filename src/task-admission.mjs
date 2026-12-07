@@ -100,7 +100,8 @@ export async function resolveTaskSubmission({
               promoted = {provider: fb.provider, model: fbModel, reasoning_effort: fb.reasoning_effort, remaining: fallbacks.slice(i + 1)};
               break;
             } catch (fbErr) {
-              if (fbErr?.name === 'SubmissionRejected') onProviderRejection?.(fb.provider, fbErr);
+              if (fbErr?.name !== 'SubmissionRejected') throw fbErr;
+              onProviderRejection?.(fb.provider, fbErr);
             }
           }
           if (!promoted) throw err;

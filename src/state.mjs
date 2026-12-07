@@ -250,17 +250,7 @@ export class TaskStore extends DurableObject {
       isSubscribed: (candidate) => this.#liveSubscription(owner, candidate),
       lastSeen: (candidate) => this.#presence(owner, candidate),
       providerHealth: (candidate) => getProviderHealth(this.sql, candidate, now()),
-      onProviderRejection: (candidate, err) => {
-        if (err?.cooldownCategory) {
-          recordProviderFailure(this.sql, candidate, {
-            reason: err.cooldownCategory,
-            httpStatus: err.httpStatus ?? null,
-            retryAfterSeconds: err.retryAfterSeconds ?? null,
-            nowSec: now(),
-            env: this.env,
-          });
-        }
-      },
+      onProviderRejection: (candidate, err) => this.#recordRejection(candidate, err),
       denied,
       invalid,
     });
@@ -606,7 +596,18 @@ export class TaskStore extends DurableObject {
     });
   }
 
-  async #handoffApiReady(owner, fallback, request, timestamp) {
+  #recordRejection(provider, err, timestamp = now()) {
+    if (!err?.cooldownCategory) return;
+    recordProviderFailure(this.sql, provider, {
+      reason: err.cooldownCategory,
+      httpStatus: err.httpStatus ?? null,
+      retryAfterSeconds: err.retryAfterSeconds ?? null,
+      nowSec: timestamp,
+      env: this.env,
+    });
+  }
+
+  async #handoffApiReady(owner, fallback, request, timestamp, {allowCooldown = false} = {}) {
     const provider = fallback.provider;
     let policy;
     try { policy = this.#policy(owner); } catch { return null; }
@@ -616,7 +617,7 @@ export class TaskStore extends DurableObject {
       env: this.env,
       configuredProviders: configured,
       now: timestamp,
-      health: getProviderHealth(this.sql, provider, timestamp),
+      health: allowCooldown ? null : getProviderHealth(this.sql, provider, timestamp),
     });
     if (!ready) return null;
     const admittedModels = policy.models?.[provider];
@@ -633,14 +634,8 @@ export class TaskStore extends DurableObject {
       if (!admittedModels.includes(model)) return null;
       apiConfiguration(this.env, provider, {...probeRequest, model});
     } catch (err) {
-      if (err?.name === 'SubmissionRejected' && err.cooldownCategory) {
-        recordProviderFailure(this.sql, provider, {
-          reason: err.cooldownCategory,
-          httpStatus: err.httpStatus ?? null,
-          retryAfterSeconds: err.retryAfterSeconds ?? null,
-          nowSec: timestamp,
-          env: this.env,
-        });
+      if (err?.name === 'SubmissionRejected') {
+        this.#recordRejection(provider, err, timestamp);
       }
       return null;
     }
@@ -654,13 +649,8 @@ export class TaskStore extends DurableObject {
     if (!Array.isArray(fallbacks) || !fallbacks.length) return null;
     let request;
     try { request = JSON.parse(task.request); } catch { return null; }
-    for (let i = 0; i < fallbacks.length; i += 1) {
-      const fb = fallbacks[i];
-      if (!fb || typeof fb.provider !== 'string' || typeof fb.model !== 'string' ||
-          !['low', 'medium', 'high'].includes(fb.reasoning_effort)) continue;
-      const chosen = await this.#handoffApiReady(task.owner, fb, request, timestamp);
-      if (!chosen) continue;
-      const remaining = fallbacks.slice(i + 1);
+    const applyChosen = (chosen, index) => {
+      const remaining = fallbacks.slice(index + 1);
       return this.ctx.storage.transactionSync(() => {
         const row = this.#row(task.owner, task.id);
         if (row.cancel_sent || row.status !== 'submitting' || row.provider !== task.provider) return null;
@@ -676,6 +666,25 @@ export class TaskStore extends DurableObject {
         this.sql.exec("INSERT INTO events(task_id,status,created) VALUES(?,?,?)", task.id, 'reassigned', at);
         return chosen;
       });
+    };
+    const cooled = [];
+    for (let i = 0; i < fallbacks.length; i += 1) {
+      const fb = fallbacks[i];
+      if (!fb || typeof fb.provider !== 'string' || typeof fb.model !== 'string' ||
+          !['low', 'medium', 'high'].includes(fb.reasoning_effort)) continue;
+      const chosen = await this.#handoffApiReady(task.owner, fb, request, timestamp);
+      if (chosen) return applyChosen(chosen, i);
+      const health = getProviderHealth(this.sql, fb.provider, timestamp);
+      if (health.coolingDown) {
+        cooled.push({fb, index: i, cooldownUntil: health.cooldownUntil});
+      }
+    }
+    if (cooled.length) {
+      cooled.sort((a, b) => a.cooldownUntil - b.cooldownUntil);
+      for (const candidate of cooled) {
+        const chosen = await this.#handoffApiReady(task.owner, candidate.fb, request, timestamp, {allowCooldown: true});
+        if (chosen) return applyChosen(chosen, candidate.index);
+      }
     }
     return null;
   }
@@ -1007,14 +1016,8 @@ export class TaskStore extends DurableObject {
         if(status==='rejected')rejectedErr=e;
       }
       finally{this.nativeInFlight.delete(task.id);}
-      if(status==='rejected'&&rejectedErr?.cooldownCategory){
-        recordProviderFailure(this.sql,task.provider,{
-          reason:rejectedErr.cooldownCategory,
-          httpStatus:rejectedErr.httpStatus??null,
-          retryAfterSeconds:rejectedErr.retryAfterSeconds??null,
-          nowSec:now(),
-          env:this.env,
-        });
+      if(status==='rejected'&&rejectedErr){
+        this.#recordRejection(task.provider,rejectedErr);
       }
       // A definitively rejected push wake hands off now, but only when a ready
       // fallback exists. Ambiguous wakes stay outcome_unknown and wait for the
@@ -1081,14 +1084,8 @@ export class TaskStore extends DurableObject {
           result={status:'outcome_unknown',output:null};error='acceptance_unknown';
         }
       }
-      if(rejectedErr?.cooldownCategory){
-        recordProviderFailure(this.sql,task.provider,{
-          reason:rejectedErr.cooldownCategory,
-          httpStatus:rejectedErr.httpStatus??null,
-          retryAfterSeconds:rejectedErr.retryAfterSeconds??null,
-          nowSec:now(),
-          env:this.env,
-        });
+      if(rejectedErr){
+        this.#recordRejection(task.provider,rejectedErr);
       }
       if(rejectedErr?.cooldownCategory&&task.fallbacks){
         const handed=await this.#handoffApiTask(task,{timestamp:now()});
