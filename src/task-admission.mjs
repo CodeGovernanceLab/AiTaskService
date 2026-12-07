@@ -96,8 +96,10 @@ export async function resolveTaskSubmission({
             if (!fbReady) continue;
             try {
               const fbDecision = {...decision, provider: fb.provider, model: fb.model, reasoning_effort: fb.reasoning_effort};
-              const fbModel = await selectAPIModel(env, fb.provider, request, fbDecision, policy.models[fb.provider]);
-              apiConfiguration(env, fb.provider, {...request, mode: 'api', model: fbModel, complexity: decision.tier, reasoning_effort: fb.reasoning_effort});
+              const fbRequest = {...request, mode: 'api', complexity: decision.tier, reasoning_effort: fb.reasoning_effort};
+              delete fbRequest.model;
+              const fbModel = await selectAPIModel(env, fb.provider, fbRequest, fbDecision, policy.models[fb.provider]);
+              apiConfiguration(env, fb.provider, {...fbRequest, model: fbModel});
               promoted = {provider: fb.provider, model: fbModel, reasoning_effort: fb.reasoning_effort, remaining: fallbacks.slice(i + 1)};
               break;
             } catch (fbErr) {

@@ -672,12 +672,13 @@ export class TaskStore extends DurableObject {
       const fb = fallbacks[i];
       if (!fb || typeof fb.provider !== 'string' || typeof fb.model !== 'string' ||
           !['low', 'medium', 'high'].includes(fb.reasoning_effort)) continue;
+      const preHealth = getProviderHealth(this.sql, fb.provider, timestamp);
+      if (preHealth.coolingDown) {
+        cooled.push({fb, index: i, cooldownUntil: preHealth.cooldownUntil});
+        continue;
+      }
       const chosen = await this.#handoffApiReady(task.owner, fb, request, timestamp);
       if (chosen) return applyChosen(chosen, i);
-      const health = getProviderHealth(this.sql, fb.provider, timestamp);
-      if (health.coolingDown) {
-        cooled.push({fb, index: i, cooldownUntil: health.cooldownUntil});
-      }
     }
     if (cooled.length) {
       cooled.sort((a, b) => a.cooldownUntil - b.cooldownUntil);
