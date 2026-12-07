@@ -393,6 +393,7 @@ try{
     nativeReply=reply;const before=nativeCalls.length,t=await submit(provider+'-'+reply,{...taskRequest,profile:provider,model:'configured-bot'});
     await until(async()=> (await get(t.id)).status===expected);await worker.alarmProbe('tick');assert.equal(nativeCalls.length,before+1);
    }
+   await worker.clearProviderHealth();
   });
  }
  await test('same-subscription batch increments and resets the current failure count',async()=>{
@@ -832,7 +833,7 @@ try{
     assert.ok(nativeCalls.slice(before).some(event=>event.task_id===task.id&&event.change==='requested'));
     const statuses=await worker.eventStatuses(project,task.id);
     assert.ok(statuses.includes('reassigned'));assert.ok(!statuses.includes('failed'));
-  }finally{nativeReply=200;}
+   }finally{nativeReply=200;await worker.clearProviderHealth();}
  });
  await test('handoff skips a push fallback whose outbound trigger is invalid',async()=>{
   const nowSec=()=>Date.now()/1000;

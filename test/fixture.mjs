@@ -71,6 +71,7 @@ const observed=Base=>class extends Base {
     this.sql.exec('INSERT INTO agent_presence(owner,provider,last_seen) VALUES(?,?,?) ON CONFLICT(owner,provider) DO UPDATE SET last_seen=excluded.last_seen',owner,provider,lastSeen);
   }
   async clearPresence(owner,provider){this.sql.exec('DELETE FROM agent_presence WHERE owner=? AND provider=?',owner,provider);}
+  async clearProviderHealth(){this.sql.exec('DELETE FROM provider_health');}
   async readPresence(owner,provider){const row=this.sql.exec('SELECT last_seen FROM agent_presence WHERE owner=? AND provider=?',owner,provider).toArray()[0];return row?row.last_seen:null;}
   async setAssignedAt(owner,id,assignedAt){this.sql.exec('UPDATE tasks SET assigned_at=? WHERE id=? AND owner=?',assignedAt,id,owner);}
   async taskInternals(owner,id){
@@ -95,6 +96,7 @@ export default class Fixture extends WorkerEntrypoint {
   async subscriptionColumns(){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).subscriptionColumns();}
   async seedPresence(owner,provider,lastSeen){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).seedPresence(owner,provider,lastSeen);}
   async clearPresence(owner,provider){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).clearPresence(owner,provider);}
+  async clearProviderHealth(){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).clearProviderHealth();}
   async readPresence(owner,provider){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).readPresence(owner,provider);}
   async setAssignedAt(owner,id,assignedAt){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).setAssignedAt(owner,id,assignedAt);}
   async taskInternals(owner,id){return this.env.TASK_STATE.get(this.env.TASK_STATE.idFromName(this.env.TASK_STORE_NAME)).taskInternals(owner,id);}

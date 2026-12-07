@@ -2,10 +2,11 @@
 import {field,parseJson,valueOf} from './canonical.mjs';
 import {imageMaterials} from './image-materials.mjs';
 import {callbackURL} from './webhooks.mjs';
+import {classifyRejectionCooldown,parseRetryAfterSeconds} from './provider-health.mjs';
 import tierPolicy from '../config/api-tier-models.json' with {type: 'json'};
 const POLICY_PROVIDER_KEY = {gemini_api: 'gemini', openai_api: 'openai', anthropic_api: 'anthropic', opencode_go: 'opencode_go'};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const rejected=()=>{throw Object.assign(new Error('inference rejected'),{name:'SubmissionRejected'});};
+const rejected=(meta={})=>{throw Object.assign(new Error('inference rejected'),{name:'SubmissionRejected',...meta});};
 const modelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const opencodeModelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
 const validModelId = (type, value) => typeof value === 'string' &&
@@ -129,7 +130,11 @@ export async function selectAPIModel(env, provider, request, decision, admitted)
       await response.body?.cancel();
       return candidates[0];
     }
-    if (!response.ok) { await response.body?.cancel(); rejected(); }
+    if (!response.ok) {
+      const retryAfterSeconds = parseRetryAfterSeconds(response.headers);
+      await response.body?.cancel();
+      rejected({httpStatus: response.status, cooldownCategory: classifyRejectionCooldown(response.status), retryAfterSeconds});
+    }
     const metadata = JSON.parse(await boundedBody(response));
     const available = Array.isArray(metadata?.data) ? metadata.data.map(entry => entry?.id).filter(Boolean) : [];
     if (!available.length) return candidates[0];
@@ -159,9 +164,13 @@ export async function selectAPIModel(env, provider, request, decision, admitted)
     if (type === 'openai_api' && (response.status === 401 || response.status === 403)) {
       const errBody = await boundedBody(response);
       if (isMissingModelReadScope(errBody)) return model;
-      rejected();
+      rejected({httpStatus: response.status, cooldownCategory: classifyRejectionCooldown(response.status)});
     }
-    if (!response.ok) { await response.body?.cancel(); rejected(); }
+    if (!response.ok) {
+      const retryAfterSeconds = parseRetryAfterSeconds(response.headers);
+      await response.body?.cancel();
+      rejected({httpStatus: response.status, cooldownCategory: classifyRejectionCooldown(response.status), retryAfterSeconds});
+    }
     const metadata = JSON.parse(await boundedBody(response));
     if (type === 'gemini_api') {
       if (metadata.name !== 'models/' + model || !Array.isArray(metadata.supportedGenerationMethods)) rejected();
@@ -225,7 +234,11 @@ function extractUsage(source,pairs){
 
 async function postProviderJSON(url,headers,payload,timeoutMs){
   const response=await fetch(url,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(timeoutMs),headers,body:JSON.stringify(payload)});
-  if([400,401,403,404,422,429].includes(response.status)){await response.body?.cancel();rejected();}
+  if([400,401,402,403,404,422,429].includes(response.status)){
+    const retryAfterSeconds=parseRetryAfterSeconds(response.headers);
+    await response.body?.cancel();
+    rejected({httpStatus:response.status,cooldownCategory:classifyRejectionCooldown(response.status),retryAfterSeconds});
+  }
   if(response.status!==200){await response.body?.cancel();throw Error('inference acceptance unknown');}
   return await boundedBody(response);
 }
