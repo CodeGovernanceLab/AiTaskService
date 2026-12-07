@@ -720,9 +720,11 @@ test('opencode_go API provider validates base_url, executes structured JSON, and
       materials: [{items: 2}],
       output_schema: {type: 'object', properties: {ok: {type: 'boolean'}, count: {type: 'integer'}}, required: ['ok', 'count'], additionalProperties: false},
     };
-    const result = await executeAPI(env, 'opencode-go', req, 30);
+    const result = await executeAPI(env, 'opencode-go', req, 30, {taskId: 'task-api-42'});
     assert.equal(captured.url, 'https://opencode.ai/inference/go/openai/v1/chat/completions');
     assert.equal(captured.headers.Authorization, 'Bearer synthetic-opencode-key');
+    assert.equal(captured.headers['x-opencode-session'], 'task-api-42');
+    assert.ok(captured.headers['User-Agent']?.startsWith('ai-task-service/'));
     assert.equal(captured.body.reasoning_effort, 'medium');
     assert.equal(captured.body.response_format.type, 'json_schema');
     assert.equal(result.status, 'completed');
@@ -857,8 +859,10 @@ test('cloudflare_workflow adapter triggers internal workflow and runs OpenCode G
   const claimed = [];
   const origFetch = globalThis.fetch;
   let apiCalls = 0;
-  globalThis.fetch = async () => {
+  const capturedHeaders = [];
+  globalThis.fetch = async (_url, init) => {
     apiCalls++;
+    capturedHeaders.push(init?.headers ?? {});
     if (apiCalls === 1) return new Response('{"error":"rate_limited"}', {status: 429});
     if (apiCalls === 2) {
       return new Response(JSON.stringify({
@@ -879,8 +883,7 @@ test('cloudflare_workflow adapter triggers internal workflow and runs OpenCode G
       additionalProperties: false,
     };
     const snap = {
-      status: 'running',
-      revision: 1,
+      record: {status: 'running', revision: 1},
       request_json: JSON.stringify({
         model: 'glm-5.3',
         reasoning_effort: 'high',
@@ -888,6 +891,7 @@ test('cloudflare_workflow adapter triggers internal workflow and runs OpenCode G
         materials: [{data: 1}],
         output_schema: schema,
       }),
+      report_json: null,
       messages: [],
     };
     const stub = {
@@ -942,10 +946,61 @@ test('cloudflare_workflow adapter triggers internal workflow and runs OpenCode G
     assert.equal(result.action, 'completed');
     assert.equal(result.model, 'qwen3-coder');
     assert.equal(apiCalls, 3);
+    assert.equal(capturedHeaders[0]['x-opencode-session'], 'task-wf-1');
+    assert.ok(capturedHeaders[0]['User-Agent']?.startsWith('ai-task-service/'));
     assert.equal(claimed.length, 1);
     assert.equal(committed.length, 1);
     assert.equal(committed[0][5].terminal_status, 'completed');
+    assert.equal(JSON.parse(committed[0][5].body).revision, 1);
     assert.deepEqual(JSON.parse(committed[0][5].body).output, {summary: 'ok', score: 9});
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('cloudflare_workflow commits failed report using TaskState getCanonical record shape', async () => {
+  const committed = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{"error":"bad_request"}', {status: 400});
+  try {
+    const snap = {
+      record: {status: 'running', revision: 2},
+      request_json: JSON.stringify({
+        model: 'glm-5.3',
+        objective: 'Analyze payload',
+        materials: [],
+        output_schema: {type: 'object', properties: {ok: {type: 'boolean'}}, required: ['ok'], additionalProperties: false},
+      }),
+      report_json: null,
+      messages: [],
+    };
+    const stub = {
+      async getCanonical() { return snap; },
+      async claim() {},
+      async commitReport(...args) { committed.push(args); },
+    };
+    const env = {
+      TASK_STORE_NAME: 'test-store',
+      AI_SERVICE_OPENCODE_GO_API_KEY: 'synthetic-opencode-key',
+      TASK_STATE: {idFromName: (name) => name, get: () => stub},
+      AGENT_PROVIDERS: {
+        opencode: {type: 'cloudflare_workflow', enabled: true, key_env: 'AI_SERVICE_OPENCODE_GO_API_KEY', fallback_models: []},
+      },
+    };
+    const step = {
+      async do(_name, optsOrFn, maybeFn) {
+        const fn = typeof optsOrFn === 'function' ? optsOrFn : maybeFn;
+        return await fn();
+      },
+    };
+    const result = await runOpenCodeWorkflowTask(env, {task_id: 'task-wf-fail', project: 'org/repo', provider: 'opencode', revision: 2}, step);
+    assert.equal(result.action, 'failed');
+    assert.equal(committed.length, 1);
+    assert.equal(committed[0][5].terminal_status, 'failed');
+    const body = JSON.parse(committed[0][5].body);
+    assert.equal(body.revision, 2);
+    assert.equal(body.status, 'failed');
+    assert.equal(body.output, null);
   } finally {
     globalThis.fetch = origFetch;
   }

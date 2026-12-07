@@ -1070,7 +1070,7 @@ export class TaskStore extends DurableObject {
       }
       let result,error,rejectedErr=null;
       try{
-        result=await executeAPI(this.env,task.provider,JSON.parse(task.request),task.deadline-now());
+        result=await executeAPI(this.env,task.provider,JSON.parse(task.request),task.deadline-now(),{taskId:task.id});
         if(result.status==='completed'){
           recordProviderSuccess(this.sql,task.provider,now());
           if(!await outputValid(JSON.parse(task.request).output_schema,valueOf(result.output))){

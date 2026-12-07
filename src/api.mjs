@@ -12,6 +12,7 @@ const opencodeModelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z
 const validModelId = (type, value) => typeof value === 'string' &&
   (type === 'opencode_go' ? opencodeModelId.test(value) : modelId.test(value));
 const DEFAULT_OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/openai/v1';
+const OPENCODE_GO_USER_AGENT = 'ai-task-service/2.0';
 const modelsURL = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const openaiModelsURL = 'https://api.openai.com/v1/models/';
 const anthropicModelsURL = 'https://api.anthropic.com/v1/models/';
@@ -121,7 +122,9 @@ export async function selectAPIModel(env, provider, request, decision, admitted)
     let response;
     try {
       response = await fetch(baseUrl + '/models', {
-        headers: {'Authorization': 'Bearer ' + key}, redirect: 'manual', signal: AbortSignal.timeout(8000),
+        headers: {'Authorization': 'Bearer ' + key, 'User-Agent': OPENCODE_GO_USER_AGENT},
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8000),
       });
     } catch {
       return candidates[0];
@@ -349,7 +352,7 @@ async function executeAnthropic(config,request,timeoutMs){
   return {status:'completed',output:inputNode,model:config.model,model_verification:'provider_reported',usage};
 }
 
-async function executeOpenCodeGo(config,request,timeoutMs){
+async function executeOpenCodeGo(config,request,timeoutMs,sessionId){
   const content=[{type:'text',text:request.objective},...(request.materials??[]).map(m=>
     object(m)&&m.type==='image'
       ?{type:'image_url',image_url:{url:'data:'+m.mime_type+';base64,'+m.base64}}
@@ -362,8 +365,14 @@ async function executeOpenCodeGo(config,request,timeoutMs){
     response_format:{type:'json_schema',json_schema:{name:'task_result',schema:request.output_schema,strict:true}},
   };
   if(Object.hasOwn(request,'reasoning_effort'))body.reasoning_effort=request.reasoning_effort;
+  const session=typeof sessionId==='string'&&sessionId?sessionId:crypto.randomUUID();
   const raw=await postProviderJSON(config.baseUrl+'/chat/completions',
-    {'Content-Type':'application/json','Authorization':'Bearer '+config.key},body,timeoutMs);
+    {
+      'Content-Type':'application/json',
+      'Authorization':'Bearer '+config.key,
+      'x-opencode-session':session,
+      'User-Agent':OPENCODE_GO_USER_AGENT,
+    },body,timeoutMs);
   const receipt=valueOf(parseJson(raw));
   if(!object(receipt))throw Error('invalid inference receipt');
   if(!matchesModel(config.model,receipt.model))return failed(receipt.model?'mismatch':'unavailable');
@@ -378,11 +387,11 @@ async function executeOpenCodeGo(config,request,timeoutMs){
   return {status:'completed',output,model:config.model,model_verification:'provider_reported',usage};
 }
 
-export async function executeAPI(env,name,request,remainingSeconds){
+export async function executeAPI(env,name,request,remainingSeconds,options={}){
   const config=apiConfiguration(env,name,request);
   const timeoutMs=Math.max(1,Math.floor(Math.min(config.timeout,remainingSeconds)*1000));
   if(config.type==='openai_api')return executeOpenAI(config,request,timeoutMs);
   if(config.type==='anthropic_api')return executeAnthropic(config,request,timeoutMs);
-  if(config.type==='opencode_go')return executeOpenCodeGo(config,request,timeoutMs);
+  if(config.type==='opencode_go')return executeOpenCodeGo(config,request,timeoutMs,options?.taskId);
   return executeGemini(config,request,timeoutMs);
 }
