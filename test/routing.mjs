@@ -1005,3 +1005,64 @@ test('cloudflare_workflow commits failed report using TaskState getCanonical rec
     globalThis.fetch = origFetch;
   }
 });
+
+test('gemini_api accepts validated inline images and serializes inlineData parts', async () => {
+  const validPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jrN8AAAAASUVORK5CYII=';
+  const env = {
+    TEST_GEMINI_KEY: 'synthetic-gemini-key',
+    API_PROVIDERS: {
+      gemini: {type: 'gemini_api', enabled: true, api_usage_authorized: true, model: 'gemini-2.5-flash', key_env: 'TEST_GEMINI_KEY'},
+    },
+  };
+  const baseRequest = {
+    model: 'gemini-2.5-flash',
+    objective: 'Inspect document image',
+    materials: [
+      {type: 'image', mime_type: 'image/png', base64: validPng},
+      {kind: 'note', text: 'synthetic context'},
+    ],
+    output_schema: {type: 'object', properties: {label: {type: 'string'}}, required: ['label'], additionalProperties: false},
+  };
+
+  const cfg = apiConfiguration(env, 'gemini', baseRequest);
+  assert.equal(cfg.type, 'gemini_api');
+  assert.equal(cfg.model, 'gemini-2.5-flash');
+
+  assert.throws(
+    () => apiConfiguration(env, 'gemini', {...baseRequest, materials: [{type: 'image', mime_type: 'image/png', base64: 'YQ=='}]}),
+    {name: 'SubmissionRejected'},
+  );
+  assert.throws(
+    () => apiConfiguration(env, 'gemini', {
+      ...baseRequest,
+      materials: Array.from({length: 4}, () => ({type: 'image', mime_type: 'image/png', base64: validPng})),
+    }),
+    {name: 'SubmissionRejected'},
+  );
+
+  const origFetch = globalThis.fetch;
+  let capturedBody = null;
+  let capturedUrl = null;
+  globalThis.fetch = async (url, init) => {
+    capturedUrl = url;
+    capturedBody = JSON.parse(init.body);
+    return Response.json({
+      modelVersion: 'gemini-2.5-flash',
+      candidates: [{finishReason: 'STOP', content: {parts: [{text: JSON.stringify({label: 'receipt'})}]}}],
+      usageMetadata: {promptTokenCount: 20, candidatesTokenCount: 5, totalTokenCount: 25},
+    });
+  };
+  try {
+    const result = await executeAPI(env, 'gemini', baseRequest, 30);
+    assert.equal(result.status, 'completed');
+    assert.deepEqual(valueOf(result.output), {label: 'receipt'});
+    assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    assert.deepEqual(capturedBody.contents[0].parts, [
+      {text: 'Inspect document image'},
+      {inlineData: {mimeType: 'image/png', data: validPng}},
+      {text: 'Supplied material (data):\n{"kind":"note","text":"synthetic context"}'},
+    ]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

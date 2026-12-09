@@ -198,11 +198,7 @@ export function apiConfiguration(env,name,request){
      typeof key!=='string'||!key||/[\r\n]/.test(key))rejected();
   const baseUrl=item.type==='opencode_go'?resolveOpenCodeBaseURL(item):null;
   const materials=request.materials??[];
-  if(item.type==='gemini_api'){
-    if(materials.some(m=>object(m)&&m.type==='image'))rejected();
-  }else{
-    try{imageMaterials(materials);}catch{rejected();}
-  }
+  try{imageMaterials(materials);}catch{rejected();}
   if(Object.hasOwn(request,'reasoning_effort')){
     const allowed=item.type==='gemini_api'
       ?Object.hasOwn(THINKING_BUDGET,request.reasoning_effort)
@@ -270,7 +266,11 @@ function parseOpenAIReceipt(raw){
 }
 
 async function executeGemini(config,request,timeoutMs){
-  const parts=[{text:request.objective},...(request.materials??[]).map(m=>({text:'Supplied material (data):\n'+JSON.stringify(m)}))];
+  const parts=[{text:request.objective},...(request.materials??[]).map(m=>
+    object(m)&&m.type==='image'
+      ?{inlineData:{mimeType:m.mime_type,data:m.base64}}
+      :{text:'Supplied material (data):\n'+JSON.stringify(m)}
+  )];
   const generationConfig={candidateCount:1,maxOutputTokens:config.maxOutput,responseMimeType:'application/json',responseJsonSchema:request.output_schema};
   // Gemini 3 and 4 use named thinking levels. Earlier routed models use token budgets.
   if(Object.hasOwn(request,'reasoning_effort')){
