@@ -138,6 +138,79 @@ try {
     await assert.rejects(freshAuth(oldBearer, baseEnv, config), /workload_token_rejected/);
     subtlePrototype.importKey = originalImportKey;
   });
+  await test('immutable repository_id grant survives repo rename and org transfer', async () => {
+    globalThis.fetch = async url => {assert.equal(String(url), jwksURL); return Response.json({keys: [jwk]});};
+    const {authenticateGitHubWorkload: immutableAuth} = await import('../src/workload.mjs?immutable-id');
+    const immutableGrant = {
+      issuer,
+      identity: 'synthetic-workflow-id',
+      project,
+      workflow_path: '.github/workflows/ai-task.yml',
+      scopes: ['tasks:submit', 'tasks:read'],
+      claims: {repository_id: '987654321', ref},
+    };
+    const immutableEnv = {...baseEnv, GITHUB_WORKLOAD_GRANTS_JSON: JSON.stringify([immutableGrant])};
+    const movedRepo = 'MovedOrg/RenamedProject';
+    const movedToken = token({
+      sub: `repo:${movedRepo}:ref:${ref}`,
+      repository: movedRepo,
+      repository_owner: 'MovedOrg',
+      repository_id: '987654321',
+      repository_owner_id: '5550001',
+      workflow_ref: `${movedRepo}/.github/workflows/ai-task.yml@${ref}`,
+    });
+    const identity = await immutableAuth(movedToken, immutableEnv, config);
+    assert.equal(identity.projectId, projectId);
+    assert.equal(identity.clientId, 'synthetic-workflow-id');
+
+    const immutableSubToken = token({
+      sub: `repo:MovedOrg@5550001/RenamedProject@987654321:ref:${ref}`,
+      repository: movedRepo,
+      repository_owner: 'MovedOrg',
+      repository_id: '987654321',
+      repository_owner_id: '5550001',
+      workflow_ref: `${movedRepo}/.github/workflows/ai-task.yml@${ref}`,
+    });
+    assert.equal((await immutableAuth(immutableSubToken, immutableEnv, config)).projectId, projectId);
+
+    // Fail closed on wrong repository_id, wrong workflow_path, wrong ref, pull_request event, or forged subject.
+    await assert.rejects(immutableAuth(token({
+      sub: `repo:${movedRepo}:ref:${ref}`,
+      repository: movedRepo,
+      repository_owner: 'MovedOrg',
+      repository_id: '111111111',
+      workflow_ref: `${movedRepo}/.github/workflows/ai-task.yml@${ref}`,
+    }), immutableEnv, config));
+    await assert.rejects(immutableAuth(token({
+      sub: `repo:${movedRepo}:ref:${ref}`,
+      repository: movedRepo,
+      repository_owner: 'MovedOrg',
+      repository_id: '987654321',
+      workflow_ref: `${movedRepo}/.github/workflows/other.yml@${ref}`,
+    }), immutableEnv, config));
+    await assert.rejects(immutableAuth(token({
+      sub: `repo:${movedRepo}:ref:${ref}`,
+      repository: movedRepo,
+      repository_owner: 'MovedOrg',
+      repository_id: '987654321',
+      event_name: 'pull_request',
+      workflow_ref: `${movedRepo}/.github/workflows/ai-task.yml@${ref}`,
+    }), immutableEnv, config));
+    await assert.rejects(immutableAuth(token({
+      sub: `repo:OtherOrg/OtherRepo:ref:${ref}`,
+      repository: movedRepo,
+      repository_owner: 'MovedOrg',
+      repository_id: '987654321',
+      workflow_ref: `${movedRepo}/.github/workflows/ai-task.yml@${ref}`,
+    }), immutableEnv, config));
+
+    // Reject ambiguous mixed grant carrying both workflow_path and hardcoded repository/subject.
+    const mixedEnv = {
+      ...baseEnv,
+      GITHUB_WORKLOAD_GRANTS_JSON: JSON.stringify([{...immutableGrant, subject: `repo:${movedRepo}:ref:${ref}`}]),
+    };
+    await assert.rejects(immutableAuth(movedToken, mixedEnv, config));
+  });
   console.log(JSON.stringify({status: 'PASS', cases: cases.length, synthetic: true}));
 } catch (error) {
   console.error(error); process.exitCode = 1;
