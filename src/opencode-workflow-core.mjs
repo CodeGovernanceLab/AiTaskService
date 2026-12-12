@@ -51,16 +51,17 @@ async function runInference(config, request, followups = [], sessionId = '') {
   const timeoutMs = Math.max(5000, Math.min(180000, (config.timeout_seconds ?? 120) * 1000));
   const maxRepairRounds = Number.isSafeInteger(config.max_repair_rounds) ? Math.min(5, Math.max(1, config.max_repair_rounds)) : 3;
   const fallbacks = Array.isArray(config.fallback_models) ? config.fallback_models : [];
-  const models = [request.model, ...fallbacks.filter((m) => typeof m === 'string' && m && m !== request.model)];
+  const models = new Set([request.model, ...fallbacks.filter(m => typeof m === 'string' && m)]);
   const userContent = buildUserContent(request, followups);
   let lastError = 'inference_failed';
+  let transientFailure = false;
+  let replaySafe = true;
 
   for (const model of models) {
     const messages = [
       {role: 'system', content: SYSTEM_INSTRUCTIONS},
       {role: 'user', content: userContent},
     ];
-    let rateLimited = false;
     for (let round = 0; round < maxRepairRounds; round++) {
       const body = {
         model,
@@ -83,16 +84,24 @@ async function runInference(config, request, followups = [], sessionId = '') {
           'User-Agent': OPENCODE_GO_USER_AGENT,
         },
         body: JSON.stringify(body),
-      });
+      }).catch(() => null);
+      if (!response) {
+        transientFailure = true;
+        lastError = 'network_error';
+        break;
+      }
       if (response.status === 429) {
         await response.body?.cancel();
-        rateLimited = true;
         lastError = `rate_limited:${model}`;
         break;
       }
+      if (response.status === 408 || response.status >= 500) transientFailure = true;
+      else replaySafe = false;
       if (response.status !== 200) {
         await response.body?.cancel();
         lastError = `http_${response.status}:${model}`;
+        // One credential pays for all models in this provider.
+        if (response.status === 401 || response.status === 402) return {failure: lastError};
         break;
       }
       let rawText = '';
@@ -120,9 +129,11 @@ async function runInference(config, request, followups = [], sessionId = '') {
         });
       }
     }
-    if (rateLimited) continue;
   }
-  throw new Error(lastError);
+  // Throw only for transient transport or HTTP errors. Returning completed attempts keeps
+  // Workflows from replaying the whole list after the repair budget is spent.
+  if (transientFailure && replaySafe) throw new Error(lastError);
+  return {failure: lastError};
 }
 
 function taskStore(env) {
@@ -187,6 +198,7 @@ export async function runOpenCodeWorkflowTask(env, params, step) {
         {retries: {limit: 2, delay: '10 seconds', backoff: 'exponential'}},
         () => runInference({...providerCfg, apiKey}, current.request, current.messages, taskId),
       );
+      if (inferred.failure) throw new Error(inferred.failure);
     } catch (err) {
       await step.do(`report-failed-${revPass}`, async () => {
         const latest = await store.getCanonical(project, taskId);
