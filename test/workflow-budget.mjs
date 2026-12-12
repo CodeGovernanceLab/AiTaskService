@@ -65,3 +65,13 @@ test('a network error advances to the next model without replaying earlier work'
   }, ['third'], 'completed');
   assert.deepEqual(calls, ['first', 'second', 'third']);
 });
+
+test('a rate limit does not disable bounded retries for a transient fallback', async t => {
+  let attempts = 0;
+  const calls = await simulate(t, model => {
+    if (model === 'first') return 429;
+    if (!attempts++) return 503;
+    return Response.json({model, choices: [{finish_reason: 'stop', message: {content: '{}'}}]});
+  }, [], 'completed');
+  assert.deepEqual(calls, ['first', 'second', 'first', 'second']);
+});

@@ -54,7 +54,8 @@ async function runInference(config, request, followups = [], sessionId = '') {
   const models = new Set([request.model, ...fallbacks.filter(m => typeof m === 'string' && m)]);
   const userContent = buildUserContent(request, followups);
   let lastError = 'inference_failed';
-  let allTransient = true;
+  let transientFailure = false;
+  let replaySafe = true;
 
   for (const model of models) {
     const messages = [
@@ -85,15 +86,17 @@ async function runInference(config, request, followups = [], sessionId = '') {
         body: JSON.stringify(body),
       }).catch(() => null);
       if (!response) {
+        transientFailure = true;
         lastError = 'network_error';
         break;
       }
-      if (response.status !== 408 && response.status < 500) allTransient = false;
       if (response.status === 429) {
         await response.body?.cancel();
         lastError = `rate_limited:${model}`;
         break;
       }
+      if (response.status === 408 || response.status >= 500) transientFailure = true;
+      else replaySafe = false;
       if (response.status !== 200) {
         await response.body?.cancel();
         lastError = `http_${response.status}:${model}`;
@@ -129,7 +132,7 @@ async function runInference(config, request, followups = [], sessionId = '') {
   }
   // Throw only for transient transport or HTTP errors. Returning completed attempts keeps
   // Workflows from replaying the whole list after the repair budget is spent.
-  if (allTransient) throw new Error(lastError);
+  if (transientFailure && replaySafe) throw new Error(lastError);
   return {failure: lastError};
 }
 
