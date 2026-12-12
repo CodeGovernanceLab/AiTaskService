@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runOpenCodeWorkflowTask} from '../src/opencode-workflow-core.mjs';
 
-async function simulate(t, status) {
+async function simulate(t, status, extra = [], expected = 'failed') {
   const calls = [];
   const reports = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
     calls.push(JSON.parse(init.body).model);
-    return new Response('{}', {status: typeof status === 'function' ? status(calls.at(-1)) : status});
+    const reply = typeof status === 'function' ? status(calls.at(-1)) : status;
+    return reply instanceof Response ? reply : new Response('{}', {status: reply});
   });
   const store = {
     async getCanonical() {
@@ -20,7 +21,7 @@ async function simulate(t, status) {
   };
   const env = {
     AGENT_PROVIDERS: {go: {enabled: true, type: 'cloudflare_workflow', key_env: 'TEST_KEY',
-      fallback_models: ['second', 'second', 'first']}},
+      fallback_models: ['second', 'second', 'first', ...extra]}},
     TEST_KEY: 'fixture', TASK_STATE: {idFromName: () => 'fixture', get: () => store},
   };
   const step = {async do(name, options, fn) {
@@ -30,8 +31,8 @@ async function simulate(t, status) {
     }
   }};
   const result = await runOpenCodeWorkflowTask(env, {task_id: 't', project: 'a/b', provider: 'go'}, step);
-  assert.equal(result.action, 'failed');
-  assert.deepEqual(reports, ['failed']);
+  assert.equal(result.action, expected);
+  assert.deepEqual(reports, [expected]);
   return calls;
 }
 
@@ -54,4 +55,13 @@ test('shared billing rejection stops before the fallback loop', async t => {
 test('a final 503 does not replay earlier paid repair rounds', async t => {
   assert.deepEqual(await simulate(t, model => model === 'first' ? 200 : 503),
     ['first', 'first', 'first', 'second']);
+});
+
+test('a network error advances to the next model without replaying earlier work', async t => {
+  const calls = await simulate(t, model => {
+    if (model === 'first') return 429;
+    if (model === 'second') throw new TypeError('fetch failed');
+    return Response.json({model, choices: [{finish_reason: 'stop', message: {content: '{}'}}]});
+  }, ['third'], 'completed');
+  assert.deepEqual(calls, ['first', 'second', 'third']);
 });

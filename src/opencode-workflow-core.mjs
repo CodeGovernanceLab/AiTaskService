@@ -83,11 +83,11 @@ async function runInference(config, request, followups = [], sessionId = '') {
           'User-Agent': OPENCODE_GO_USER_AGENT,
         },
         body: JSON.stringify(body),
-      }).catch(error => {
-        if (allTransient) throw error;
-        return null;
-      });
-      if (!response) return {failure: 'network_error'};
+      }).catch(() => null);
+      if (!response) {
+        lastError = 'network_error';
+        break;
+      }
       if (response.status !== 408 && response.status < 500) allTransient = false;
       if (response.status === 429) {
         await response.body?.cancel();
@@ -127,7 +127,7 @@ async function runInference(config, request, followups = [], sessionId = '') {
       }
     }
   }
-  // Throw only for transient HTTP errors. Returning completed attempts keeps
+  // Throw only for transient transport or HTTP errors. Returning completed attempts keeps
   // Workflows from replaying the whole list after the repair budget is spent.
   if (allTransient) throw new Error(lastError);
   return {failure: lastError};
