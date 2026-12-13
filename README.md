@@ -4,7 +4,7 @@ Shared Cloudflare Workers core for organization-isolated AI task services (OAuth
 
 ## Architecture
 
-`CodeGovernanceLab/AiTaskService` is the single canonical source for the Cloudflare Workers task-service runtime (`@codegovernancelab/ai-task-service`). Business repositories (`QuantStrategyLab/QuantAIService`, `Pigbibi/PersonalAIService`, etc.) remain in their own organizations and consume this core via a pinned Git submodule (`vendor/ai-task-service`) and a local file dependency in `package.json` (works in hardened npm environments where `github:` and remote tarballs are disabled):
+`CodeGovernanceLab/AiTaskService` is the single canonical source for the Cloudflare Workers task-service runtime (`@codegovernancelab/ai-task-service`). Business repositories (`QuantStrategyLab/QuantAIService`, `PigbibiGovOps/PersonalAIService`, etc.) remain in their own organizations and consume this core via a pinned Git submodule (`vendor/ai-task-service`) and a local file dependency in `package.json` (works in hardened npm environments where `github:` and remote tarballs are disabled):
 
 ```json
 {
