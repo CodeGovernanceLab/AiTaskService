@@ -19,6 +19,12 @@ const FAMILY_MATCHERS = {
   deepseek_flagship: {pattern: /^deepseek-v(\d+(?:\.\d+)*)(?:-(pro))?$/, suffixRank: (s) => (s === 'pro' ? 2 : 1)},
 };
 
+// Models held back from automatic refresh because they spend the OpenCode Go
+// usage meter much faster than their predecessor (glm-5.4 used about 6.7x the
+// weekly meter per dollar of glm-5.3 in PR review). Remove an entry only after
+// checking its meter weight for high-volume tasks.
+export const DEFERRED_MODELS = new Set(['glm-5.4']);
+
 function parseVersion(raw) {
   return String(raw).split('.').map((part) => Number.parseInt(part, 10) || 0);
 }
@@ -39,11 +45,11 @@ function isStableModel(id, meta) {
   return true;
 }
 
-function pickLatest(models, matcherKey) {
+function pickLatestModel(models, matcherKey, deferred) {
   const {pattern, suffixRank} = FAMILY_MATCHERS[matcherKey];
   const candidates = [];
   for (const [id, meta] of Object.entries(models)) {
-    if (!isStableModel(id, meta)) continue;
+    if (!isStableModel(id, meta) || deferred.has(id)) continue;
     const match = pattern.exec(id);
     if (!match) continue;
     candidates.push({
@@ -62,11 +68,12 @@ function pickLatest(models, matcherKey) {
   return candidates[0]?.id ?? null;
 }
 
-export function selectOpenCodeGoTierModels(catalog) {
+export function selectOpenCodeGoTierModels(catalog, {deferred = DEFERRED_MODELS} = {}) {
   const models = catalog?.['opencode-go']?.models;
   if (!models || typeof models !== 'object') {
     throw new Error('models.dev catalog missing opencode-go.models');
   }
+  const pickLatest = (m, key) => pickLatestModel(m, key, deferred);
   const glmFlash = pickLatest(models, 'glm_flash');
   const deepseekFlash = pickLatest(models, 'deepseek_flash');
   const qwenFlash = pickLatest(models, 'qwen_flash');
