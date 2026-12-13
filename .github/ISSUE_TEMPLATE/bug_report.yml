@@ -1,0 +1,18 @@
+name: Bug report
+description: Report a reproducible bug or unexpected behavior
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly without posting any secrets or private tokens.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, command, or workflow run reference.
+    validations:
+      required: true
