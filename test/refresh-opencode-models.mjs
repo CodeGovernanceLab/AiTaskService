@@ -30,6 +30,20 @@ test('selectOpenCodeGoTierModels picks latest stable models per family and ignor
   });
 });
 
+test('selectOpenCodeGoTierModels skips deferred high-meter models', () => {
+  const models = {
+    'glm-5.3': {release_date: '2026-08-14', tool_call: true},
+    'glm-5.4': {release_date: '2026-11-20', tool_call: true},
+    'glm-5.3-flash': {release_date: '2026-08-26', tool_call: true},
+    'qwen4-max': {release_date: '2026-11-16', tool_call: true},
+  };
+  const tiers = selectOpenCodeGoTierModels({'opencode-go': {models}});
+  assert.deepEqual(tiers.standard, ['qwen4-max', 'glm-5.3']);
+  assert.ok(!tiers.complex.includes('glm-5.4'));
+  const unrestricted = selectOpenCodeGoTierModels({'opencode-go': {models}}, {deferred: new Set()});
+  assert.deepEqual(unrestricted.standard, ['qwen4-max', 'glm-5.4']);
+});
+
 test('opencode_go provider resolves tier_models and models from policy config', () => {
   const env = {
     API_PROVIDERS: {
