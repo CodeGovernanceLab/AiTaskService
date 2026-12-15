@@ -1,5 +1,5 @@
 // The ONLY logging path. Whitelist applies to success, error and diagnostic lines alike.
-export const LOG_FIELDS=['ts','event','caller','class','alias','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','latency_ms','fallback','request_id','month'];
+export const LOG_FIELDS=['ts','event','caller','scenario','scenarios','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','latency_ms','fallback','request_id','month'];
 const ALLOWED=new Set(LOG_FIELDS);
 export function sanitize(fields){
   const out={};

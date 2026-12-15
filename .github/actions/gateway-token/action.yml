@@ -1,0 +1,30 @@
+name: Gateway token
+description: Exchange this job's GitHub OIDC identity for a short-lived AI gateway token.
+runs:
+  using: composite
+  steps:
+    - name: Exchange GitHub OIDC token
+      shell: bash
+      run: |
+        node --input-type=module <<'NODE'
+        import {appendFileSync} from 'node:fs';
+
+        const env = process.env;
+        async function requestToken(url, method, bearer, field) {
+          const response = await fetch(url, {
+            method, redirect: 'manual', headers: {Authorization: `Bearer ${bearer}`}
+          });
+          if (response.status !== 200) throw new Error(`Token request failed (HTTP ${response.status})`);
+          const token = (await response.json())[field];
+          if (typeof token !== 'string' || !token || /\s/.test(token)) throw new Error('Missing or invalid token');
+          console.log(`::add-mask::${token}`);
+          return token;
+        }
+
+        const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
+        url.searchParams.set('audience', 'ai-gateway');
+        const jwt = await requestToken(url, 'GET', env.ACTIONS_ID_TOKEN_REQUEST_TOKEN, 'value');
+        const endpoint = env.AI_GATEWAY_URL.replace(/\/$/, '') + '/v1/token';
+        const token = await requestToken(endpoint, 'POST', jwt, 'token');
+        appendFileSync(env.GITHUB_ENV, `AI_GATEWAY_TOKEN=${token}\n`);
+        NODE

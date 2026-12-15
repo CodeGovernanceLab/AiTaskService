@@ -23,7 +23,7 @@
         "oneOf": [
           {
             "type": "object", "additionalProperties": false,
-            "required": ["id", "managed", "purpose", "owner", "enabled", "auth", "class", "models", "limits"],
+            "required": ["id", "managed", "purpose", "owner", "enabled", "auth", "scenarios", "limits"],
             "properties": {
               "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,40}$"},
               "managed": {"const": true},
@@ -34,11 +34,12 @@
                 "oneOf": [
                   {
                     "type": "object", "additionalProperties": false,
-                    "required": ["type", "repository_id", "ref", "workflow"],
+                    "required": ["type", "repository_id", "ref", "workflow_claim", "workflow"],
                     "properties": {
                       "type": {"const": "github_oidc"},
                       "repository_id": {"type": "integer", "minimum": 1},
                       "ref": {"const": "refs/heads/main"},
+                      "workflow_claim": {"enum": ["workflow_ref", "job_workflow_ref"]},
                       "workflow": {"type": "string", "minLength": 10}
                     }
                   },
@@ -52,8 +53,10 @@
                   }
                 ]
               },
-              "class": {"enum": ["coding_agent", "cheap_text", "flagship"]},
-              "models": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+              "scenarios": {
+                "type": "array", "minItems": 1, "uniqueItems": true,
+                "items": {"enum": ["cheap_text", "vision", "quality_text", "review", "flagship_audit"]}
+              },
               "limits": {
                 "type": "object", "additionalProperties": false,
                 "required": ["daily_requests", "monthly_cost_usd", "max_tokens"],

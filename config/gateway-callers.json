@@ -11,10 +11,9 @@
         "type": "service_binding",
         "binding": "QSL_TELEGRAM_ASSISTANT"
       },
-      "class": "cheap_text",
-      "models": [
-        "text-small",
-        "text-large"
+      "scenarios": [
+        "cheap_text",
+        "quality_text"
       ],
       "limits": {
         "daily_requests": 200,
