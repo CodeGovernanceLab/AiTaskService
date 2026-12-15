@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "callers": [
+    {
+      "id": "qsl-telegram-assistant",
+      "managed": true,
+      "purpose": "QSL Telegram read-only AI assistant (z63)",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "service_binding",
+        "binding": "QSL_TELEGRAM_ASSISTANT"
+      },
+      "class": "cheap_text",
+      "models": [
+        "text-small",
+        "text-large"
+      ],
+      "limits": {
+        "daily_requests": 200,
+        "monthly_cost_usd": 3,
+        "max_tokens": 2048
+      }
+    },
+    {
+      "id": "gdei-assistant",
+      "managed": false,
+      "reason": "Production service on region-routed domestic vendors (Doubao, Qwen, DeepSeek); stays on its direct path until the Owner opts in (migrates last)."
+    }
+  ],
+  "temporary_legacy_keys": []
+}

@@ -1,0 +1,17 @@
+{
+  // Placeholder-only example for the credential gateway (dist/gateway.mjs). Never commit real values.
+  "name": "CONFIGURE_GATEWAY_WORKER_NAME",
+  "main": "dist/gateway.mjs",
+  "compatibility_date": "2026-07-30",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "triggers": {"crons": ["0 3 1 * *"]},
+  "observability": {"enabled": true, "logs": {"invocation_logs": false}},
+  "vars": {"GATEWAY_AUDIENCE": "ai-gateway", "GATEWAY_ACTIVE_KID": "CONFIGURE_KID"},
+  // Worker secrets (set out of band, never in this file): GATEWAY_SIGNING_KEYS (JSON kid->secret),
+  // GATEWAY_ANTHROPIC_API_KEY, GATEWAY_OPENAI_API_KEY, GATEWAY_GEMINI_API_KEY,
+  // GATEWAY_DEEPSEEK_API_KEY, GATEWAY_OPENCODE_GO_API_KEY (one per vendor).
+  "durable_objects": {"bindings": [{"name": "GATEWAY_LEDGER", "class_name": "GatewayLedger"}]},
+  "migrations": [{"tag": "gateway-v1", "new_sqlite_classes": ["GatewayLedger"]}]
+  // Caller side: a Worker binds the QslTelegramAssistant entrypoint, e.g.
+  // "services": [{"binding": "AI_GATEWAY", "service": "CONFIGURE_GATEWAY_WORKER_NAME", "entrypoint": "QslTelegramAssistant"}]
+}
