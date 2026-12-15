@@ -2,7 +2,7 @@
 // (single-threaded, so each method is atomic) and in tests. Costs are integer micro-USD.
 export const COOLDOWN_MS=15*60*1000;
 const DAY_MS=86400000;
-const fresh=()=>({day:'',requests:0,month:'',cost:0,monthRequests:0,history:{},open:{},up:{}});
+const fresh=()=>({day:'',requests:0,month:'',cost:0,monthRequests:0,scenarios:{},history:{},open:{},up:{}});
 export class Ledger{
   #tail=Promise.resolve();
   constructor(storage){this.storage=storage;}
@@ -12,19 +12,25 @@ export class Ledger{
     const s=(await this.storage.get('s'))??fresh();
     const d=new Date(now).toISOString(),day=d.slice(0,10),month=d.slice(0,7);
     if(s.day!==day){s.day=day;s.requests=0;}
-    if(s.month!==month){if(s.month)s.history[s.month]={cost:s.cost,requests:s.monthRequests};s.month=month;s.cost=0;s.monthRequests=0;}
+    if(s.month!==month){
+      if(s.month)s.history[s.month]={cost:s.cost,requests:s.monthRequests,scenarios:s.scenarios};
+      s.month=month;s.cost=0;s.monthRequests=0;s.scenarios={};
+    }
     return s;
   }
   async #save(s){await this.storage.put('s',s);}
   // Atomically count the request and reserve the max cost BEFORE an upstream call (each attempt).
   reserve(a){return this.#run(()=>this.#reserve(a));}
-  async #reserve({id,cost,dailyCap,monthlyCapMicro,now=Date.now()}){
+  async #reserve({id,scenario,cost,dailyCap,monthlyCapMicro,now=Date.now()}){
     const s=await this.#load(now);
     if(s.requests+1>dailyCap)return {ok:false,scope:'daily_requests'};
     if(s.cost+cost>monthlyCapMicro)return {ok:false,scope:'monthly_cost'};
     s.requests+=1;s.monthRequests+=1;s.cost+=cost;
     for(const [k,r] of Object.entries(s.open))if(now-r.t>DAY_MS)delete s.open[k];// stale: stays charged
-    s.open[id]={c:cost,m:s.month,t:now};
+    s.scenarios??={};
+    const usage=s.scenarios[scenario]??={cost:0,requests:0};
+    usage.cost+=cost;usage.requests++;
+    s.open[id]={scenario,c:cost,m:s.month,t:now};
     await this.#save(s);return {ok:true};
   }
   // actual=null means usage unknown: the reservation stays charged.
@@ -33,7 +39,11 @@ export class Ledger{
     const s=await this.#load(now),r=s.open[id];
     if(!r)return;
     delete s.open[id];
-    if(actual!==null&&actual!==undefined&&r.m===s.month)s.cost=Math.max(0,s.cost+actual-r.c);
+    if(actual!=null&&r.m===s.month){
+      s.cost=Math.max(0,s.cost+actual-r.c);
+      const usage=s.scenarios[r.scenario];
+      usage.cost=Math.max(0,usage.cost+actual-r.c);
+    }
     await this.#save(s);
   }
   remaining(a){return this.#run(()=>this.#remaining(a));}
@@ -44,8 +54,12 @@ export class Ledger{
   exportMonth(m,n){return this.#run(()=>this.#exportMonth(m,n));}
   async #exportMonth(month,now=Date.now()){
     const s=await this.#load(now);
-    const m=s.month===month?{cost:s.cost,requests:s.monthRequests}:s.history[month];
-    return {month,requests:m?.requests??0,cost_usd:(m?.cost??0)/1e6};
+    const m=s.month===month?{cost:s.cost,requests:s.monthRequests,scenarios:s.scenarios}:s.history[month];
+    const scenarios={};
+    for(const [name,u] of Object.entries(m?.scenarios??{})){
+      scenarios[name]={requests:u.requests,cost_usd:u.cost/1e6};
+    }
+    return {month,requests:m?.requests??0,cost_usd:(m?.cost??0)/1e6,scenarios};
   }
   // Upstream credential health (shared instance): last vendor 401/402/429 within the cooldown.
   noteUpstream(a){return this.#run(()=>this.#noteUpstream(a));}

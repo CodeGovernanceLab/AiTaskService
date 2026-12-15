@@ -2,6 +2,7 @@
 import {DurableObject,WorkerEntrypoint} from 'cloudflare:workers';
 import {createGateway} from './gateway.mjs';
 import {Ledger} from './ledger.mjs';
+import {logEvent} from './log.mjs';
 import registryJson from '../../config/gateway-callers.json';
 import schema from '../../config/gateway-callers.schema.json';
 import models from '../../config/gateway-models.json';
@@ -29,9 +30,13 @@ export class QslTelegramAssistant extends WorkerEntrypoint{
 }
 export default {
   fetch(request,env){return gateway(env).fetch(request,env,null);},
-  async scheduled(_c,env){// monthly usage line to the Workers log (whitelisted fields only)
+  async scheduled(_c,env){
     const d=new Date(),prev=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)).toISOString().slice(0,7);
     const u=await gateway(env).exportUsage(prev);
-    console.log(JSON.stringify({event:'monthly_usage',month:prev,cost_usd:u.total_usd}));
+    for(const {caller,scenarios} of u.callers){
+      for(const [scenario,usage] of Object.entries(scenarios)){
+        logEvent(null,{event:'monthly_usage',month:prev,caller,scenario,cost_usd:usage.cost_usd});
+      }
+    }
   }
 };
