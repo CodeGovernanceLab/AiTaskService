@@ -22,6 +22,73 @@
       }
     },
     {
+      "id": "photostory-processor",
+      "managed": true,
+      "purpose": "PhotoStory photo review and story drafting",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1362947299,
+        "ref": "refs/heads/main",
+        "workflow_claim": "workflow_ref",
+        "workflow": "Pigbibi/PhotoStory/.github/workflows/processor.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "vision",
+        "quality_text"
+      ],
+      "limits": {
+        "daily_requests": 200,
+        "monthly_cost_usd": 5,
+        "max_tokens": 8192
+      }
+    },
+    {
+      "id": "agentops-autoland-review",
+      "managed": true,
+      "purpose": "AgentOps autoland brief and YELLOW cross-vendor review",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1482719881,
+        "ref": "refs/heads/main",
+        "workflow_claim": "workflow_ref",
+        "workflow": "CodeGovernanceLab/AgentOps/.github/workflows/autoland.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "review"
+      ],
+      "limits": {
+        "daily_requests": 300,
+        "monthly_cost_usd": 5,
+        "max_tokens": 4096
+      }
+    },
+    {
+      "id": "qais-monthly-audit",
+      "managed": true,
+      "purpose": "QuantAIService monthly flagship audit",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1287918184,
+        "ref": "refs/heads/main",
+        "workflow_claim": "workflow_ref",
+        "workflow": "QuantStrategyLab/QuantAIService/.github/workflows/monthly-orchestrator.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "flagship_audit"
+      ],
+      "limits": {
+        "daily_requests": 10,
+        "monthly_cost_usd": 5,
+        "max_tokens": 8192
+      }
+    },
+    {
       "id": "gdei-assistant",
       "managed": false,
       "reason": "Production service on region-routed domestic vendors (Doubao, Qwen, DeepSeek); stays on its direct path until the Owner opts in (migrates last)."
