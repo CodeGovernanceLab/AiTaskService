@@ -5,17 +5,17 @@
     "anthropic": {
       "api": "anthropic",
       "base_url": "https://api.anthropic.com/v1",
-      "key_env": "GATEWAY_ANTHROPIC_API_KEY"
+      "key_env": "ANTHROPIC_API_KEY"
     },
     "openai": {
       "api": "openai",
       "base_url": "https://api.openai.com/v1",
-      "key_env": "GATEWAY_OPENAI_API_KEY"
+      "key_env": "OPENAI_API_KEY"
     },
     "gemini": {
       "api": "openai",
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-      "key_env": "GATEWAY_GEMINI_API_KEY"
+      "key_env": "GEMINI_API_KEY"
     }
   },
   "scenarios": {

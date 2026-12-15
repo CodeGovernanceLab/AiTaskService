@@ -189,7 +189,7 @@ test('gateway: anthropic request/response translation and settle on actual usage
   const j=await res.json();
   assert.equal(j.choices[0].message.content,'hello');assert.equal(j.usage.prompt_tokens,7);
   assert.equal(sent.system,'be brief');assert.equal(sent.model,'claude-sonnet-5-5');assert.deepEqual(sent.messages,[{role:'user',content:[{type:'text',text:'hi'}]}]);
-  assert.equal(h.calls[0].init.headers['x-api-key'],ENV.GATEWAY_ANTHROPIC_API_KEY);
+  assert.equal(h.calls[0].init.headers['x-api-key'],ENV.ANTHROPIC_API_KEY);
   const rem=await h.ledgerFor('qsl-telegram-assistant').remaining({dailyCap:200,monthlyCapMicro:3e6,now:T0});
   assert.equal(rem.monthly_micro,3e6-Math.ceil(7*2+3*10));
 });
@@ -256,7 +256,7 @@ test('log: whitelist drops unknown and auth fields on every path',async()=>{
   await h.gw.fetch(chatReq(msg,'sometoken.value.here'),ENV);
   const all=h.logs.join('\n');
   assert.ok(h.logs.length>=4);
-  for(const secret of [jwt,'PROMPTTEXT','SECRETBODY','sometoken',ENV.GATEWAY_ANTHROPIC_API_KEY,ENV.GATEWAY_GEMINI_API_KEY,KEYS.k1])assert.ok(!all.includes(secret),secret);
+  for(const secret of [jwt,'PROMPTTEXT','SECRETBODY','sometoken',ENV.ANTHROPIC_API_KEY,ENV.GEMINI_API_KEY,KEYS.k1])assert.ok(!all.includes(secret),secret);
   for(const l of h.logs)for(const k of Object.keys(JSON.parse(l)))assert.ok(['ts','event','caller','scenario','scenarios','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','latency_ms','fallback','request_id','month'].includes(k));
 });
 
