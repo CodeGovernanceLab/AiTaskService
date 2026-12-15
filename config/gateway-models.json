@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Prices are USD per million tokens. Verify before first use: claude-haiku-5-5 follows the vendor naming pattern but is not yet seen in any repo config (claude-sonnet-5-5 is); flagship prices are the repo price caps.",
+  "vendors": {
+    "anthropic": {
+      "api": "anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "key_env": "GATEWAY_ANTHROPIC_API_KEY"
+    },
+    "openai": {
+      "api": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "key_env": "GATEWAY_OPENAI_API_KEY"
+    },
+    "gemini": {
+      "api": "openai",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "key_env": "GATEWAY_GEMINI_API_KEY"
+    },
+    "deepseek": {
+      "api": "openai",
+      "base_url": "https://api.deepseek.com/v1",
+      "key_env": "GATEWAY_DEEPSEEK_API_KEY"
+    },
+    "opencode_go": {
+      "api": "openai",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "key_env": "GATEWAY_OPENCODE_GO_API_KEY",
+      "user_agent": "ai-task-service-gateway/1"
+    }
+  },
+  "classes": {
+    "coding_agent": {
+      "aliases": {
+        "default": {
+          "primary": {
+            "vendor": "opencode_go",
+            "model": "glm-5.3",
+            "price_in": 0,
+            "price_out": 0
+          },
+          "fallback": {
+            "vendor": "opencode_go",
+            "model": "qwen4-max",
+            "price_in": 0,
+            "price_out": 0
+          }
+        }
+      }
+    },
+    "cheap_text": {
+      "aliases": {
+        "text-small": {
+          "primary": {
+            "vendor": "anthropic",
+            "model": "claude-haiku-5-5",
+            "price_in": 0.1,
+            "price_out": 0.5
+          },
+          "fallback": {
+            "vendor": "gemini",
+            "model": "gemini-3.5-flash-lite",
+            "price_in": 0.3,
+            "price_out": 2.5
+          }
+        },
+        "text-large": {
+          "primary": {
+            "vendor": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "price_in": 2,
+            "price_out": 10
+          },
+          "fallback": {
+            "vendor": "gemini",
+            "model": "gemini-3.8-flash",
+            "price_in": 0.75,
+            "price_out": 3.75
+          }
+        }
+      }
+    },
+    "flagship": {
+      "aliases": {
+        "audit-openai": {
+          "primary": {
+            "vendor": "openai",
+            "model": "gpt-6-luna",
+            "price_in": 2,
+            "price_out": 10
+          }
+        },
+        "audit-anthropic": {
+          "primary": {
+            "vendor": "anthropic",
+            "model": "claude-sonnet-5-5",
+            "price_in": 2,
+            "price_out": 10
+          }
+        },
+        "audit-gemini": {
+          "primary": {
+            "vendor": "gemini",
+            "model": "gemini-4-hydrogen",
+            "price_in": 1.5,
+            "price_out": 7.5
+          }
+        }
+      }
+    }
+  }
+}
