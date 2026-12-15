@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {createGateway,UPSTREAM_STATE} from '../src/gateway/gateway.mjs';
+import {Ledger} from '../src/gateway/ledger.mjs';
+import {loadRegistry,RegistryError} from '../src/gateway/registry.mjs';
+import {effectiveScope,signToken,verifyToken} from '../src/gateway/token.mjs';
+import {authorizeOidc,verifyGithubOidc,GITHUB_ISSUER} from '../src/gateway/oidc.mjs';
+import {logEvent,sanitize} from '../src/gateway/log.mjs';
+
+import {BINDING,ENV,KEYS,SCHEMA,T0,WORKFLOW,b64u,chatReq,clone,harness,memStorage,msg,oidcFixture,ok,read,registryWith,MODELS,REAL,TOOLS,toolTurn} from './gateway-fixtures.mjs';
+
+const image=url=>({type:'image_url',image_url:{url}});
+const png=image('data:image/png;base64,aGVsbG8=');
+const textPart=text=>({type:'text',text});
+const parts=(...content)=>[{role:'user',content}];
+const anthropicText=text=>Response.json({content:[{type:'text',text}],usage:{input_tokens:7,output_tokens:3}});
+const sent=(h,index=0)=>JSON.parse(h.calls[index].init.body);
+
+test('vision: Gemini preserves parts and Anthropic fallback preserves ordered image and text blocks',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['vision'];
+  const h=harness({registryJson,fetchImpl:async url=>url.includes('anthropic')?anthropicText('yes'):new Response('',{status:500})});
+  const messages=parts(textPart('a'),png,textPart('b'),image('data:image/jpeg;base64,YQ=='));
+  const res=await h.gw.fetch(chatReq({...msg,model:'vision',messages}),ENV,BINDING);
+  assert.equal(res.status,200);
+  assert.equal((await res.json()).model,'vision');
+  assert.equal(sent(h).model,'gemini-3.8-flash');
+  assert.deepEqual(sent(h).messages,messages);
+  assert.equal(sent(h,1).model,'claude-sonnet-5-5');
+  assert.deepEqual(sent(h,1).messages,parts(textPart('a'),
+    {type:'image',source:{type:'base64',media_type:'image/png',data:'aGVsbG8='}},textPart('b'),
+    {type:'image',source:{type:'base64',media_type:'image/jpeg',data:'YQ=='}}));
+  const logs=h.logs.map(line=>JSON.parse(line));
+  assert.ok(logs.every(l=>l.scenario==='vision'));
+  assert.equal(logs.at(-1).fallback,true);
+  assert.ok(!h.logs.join('').includes('aGVsbG8='));
+  const u=await h.gw.exportUsage('2026-12');
+  assert.deepEqual(u.callers[0].scenarios.vision,{requests:2,cost_usd:44/1e6});
+});
+
+test('vision: invalid images and non-vision requests fail before reservation',async()=>{
+  const h=harness();
+  const go=async(messages,model='quality_text')=>{
+    const r=await h.gw.fetch(chatReq({...msg,model,messages}),ENV,BINDING);
+    assert.equal(r.status,400);
+    assert.equal((await r.json()).error.type,'bad_request');
+  };
+  await go(parts(png),'cheap_text');
+  for(const url of ['https://example.com/x','data:image/png,abc','data:text/plain;base64,YQ==',
+    'data:image/png;base64,','data:image/png;base64,###=','data:image/png;base64,Y']){
+    await go(parts(image(url)));
+  }
+  await go(parts({type:'image',source:{type:'base64'}}));
+  await go([{role:'assistant',content:[png]}]);
+  assert.equal(h.ledgers.size,0);
+});
+
+test('vision: charge fixed reservations per image independent of base64 length when usage is absent',async()=>{
+  const charge=async(...images)=>{
+    const h=harness({fetchImpl:async()=>Response.json({content:[]})});
+    const messages=parts(textPart('x'),...images);
+    const r=await h.gw.fetch(chatReq({...msg,model:'quality_text',messages}),ENV,BINDING);
+    assert.equal(r.status,200);
+    return Math.round((await h.gw.exportUsage('2026-12')).total_usd*1e6);
+  };
+  const one=await charge(png);
+  assert.equal(one,await charge(image('data:image/png;base64,'+'a'.repeat(400000))));
+  const two=await charge(png,png);
+  assert.ok(two-one>=2*4096);
+  assert.equal(await charge(png,png,png)-two,two-one);
+});
+
+const schemaFormat={type:'json_schema',json_schema:{name:'answer',strict:true,
+  schema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok'],additionalProperties:false}}};
+
+test('json: forward both formats to Gemini and OpenAI and translate for Anthropic',async()=>{
+  for(const response_format of [schemaFormat,{type:'json_object'}]){
+    const body={...msg,response_format};
+    const h=harness({fetchImpl:async url=>url.includes('anthropic')?new Response('',{status:500}):ok()});
+    await h.gw.fetch(chatReq(body),ENV,BINDING);
+    await h.gw.fetch(chatReq({...body,model:'quality_text'}),ENV,BINDING);
+    assert.deepEqual(sent(h).response_format,response_format);
+    assert.equal(sent(h,2).model,'gpt-6.2-sol');
+    assert.deepEqual(sent(h,2).response_format,response_format);
+    const format=sent(h,1).output_config.format;
+    assert.equal(format.type,'json_schema');
+    if(response_format===schemaFormat)assert.deepEqual(format.schema,schemaFormat.json_schema.schema);
+    else assert.deepEqual(format.schema.required,['json']);
+    const json='{"ok":true}';
+    const text=response_format===schemaFormat?json:JSON.stringify({json});
+    const a=harness({fetchImpl:async()=>anthropicText(text)});
+    const res=await a.gw.fetch(chatReq({...body,model:'quality_text'}),ENV,BINDING);
+    assert.equal((await res.json()).choices[0].message.content,json);
+  }
+});
+
+test('json: a truncated Anthropic reply settles its real usage so the fallback can still reserve',async()=>{
+  const calls=[];
+  const truncated={content:[{type:'text',text:'{"json":"{'}],stop_reason:'max_tokens',usage:{input_tokens:40,output_tokens:8}};
+  const h=harness({fetchImpl:async url=>{calls.push(url);return url.includes('anthropic')?Response.json(truncated):ok();}});
+  const res=await h.gw.fetch(chatReq({...msg,model:'quality_text',max_tokens:8,response_format:{type:'json_object'}}),ENV,BINDING);
+  assert.equal(calls.length,2);
+  assert.equal(res.status,200);
+  const hop=MODELS.scenarios.quality_text.primary;
+  const usage=await h.gw.exportUsage('2026-12');
+  assert.ok(usage.total_usd*1e6>=Math.ceil(40*hop.price_in+8*hop.price_out));
+});
+
+test('json: reject unsupported formats, malformed schemas and requests outside declared capabilities',async()=>{
+  const h=harness();
+  const open={type:'json_schema',json_schema:{name:'x',schema:{type:'object',properties:{a:{type:'object'}},additionalProperties:false}}};
+  for(const response_format of [null,{type:'text'},{type:'json_schema'},{type:'json_schema',json_schema:{name:'x',schema:[]}},open]){
+    assert.equal((await h.gw.fetch(chatReq({...msg,response_format}),ENV,BINDING)).status,400);
+  }
+  const models=clone(MODELS);
+  models.scenarios.cheap_text.capabilities=['text'];
+  const limited=harness({models});
+  for(const extra of [{response_format:schemaFormat},{response_format:{type:'json_object'}},{tools:TOOLS},{messages:toolTurn}]){
+    assert.equal((await limited.gw.fetch(chatReq({...msg,...extra}),ENV,BINDING)).status,400);
+  }
+  assert.equal(limited.ledgers.size+h.ledgers.size,0);
+});
+
+test('action: OIDC audience, bearer exchange, masking and export only after two HTTP 200 responses',async()=>{
+  const action=readFileSync(new URL('../.github/actions/gateway-token/action.yml',import.meta.url),'utf8');
+  assert.doesNotMatch(action,/^inputs:/m);
+  const script=action.split("<<'NODE'\n")[1].split('\n        NODE')[0];
+  const AsyncFunction=(async()=>{}).constructor;
+  const run=new AsyncFunction('process','fetch','console','appendFileSync',script.replace(/import .* from 'node:fs';/,''));
+  const env={ACTIONS_ID_TOKEN_REQUEST_URL:'https://oidc.test/?job=1',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'job',
+    AI_GATEWAY_URL:'https://gw.test/',GITHUB_ENV:'env-file'};
+  for(const [first,second] of [[200,200],[201,200],[401,200],[200,302],[200,500]]){
+    const events=[],calls=[];
+    const fetch=async(url,init)=>{
+      calls.push([String(url),init.method,init.headers.Authorization,init.redirect]);
+      return calls.length===1?Response.json({value:'identity'},{status:first}):Response.json({token:'gateway'},{status:second});
+    };
+    const result=run({env},fetch,{log:s=>events.push(s)},(file,line)=>events.push([file,line]));
+    if(first===200&&second===200){
+      await result;
+      assert.deepEqual(calls,[
+        ['https://oidc.test/?job=1&audience=ai-gateway','GET','Bearer job','manual'],
+        ['https://gw.test/v1/token','POST','Bearer identity','manual']
+      ]);
+      assert.deepEqual(events,['::add-mask::identity','::add-mask::gateway',['env-file','AI_GATEWAY_TOKEN=gateway\n']]);
+    }else{
+      await assert.rejects(result,/HTTP/);
+      assert.equal(calls.length,first===200?2:1);
+      assert.deepEqual(events,first===200?['::add-mask::identity']:[]);
+    }
+  }
+});
+
+test('usage: two scenarios share one caller cap and settle into separate rows',async()=>{
+  const registryJson=registryWith();registryJson.callers[0].limits.daily_requests=2;
+  const h=harness({registryJson,fetchImpl:async url=>url.includes('anthropic')?anthropicText('x'):ok()});
+  for(const model of ['cheap_text','quality_text'])assert.equal((await h.gw.fetch(chatReq({...msg,model}),ENV,BINDING)).status,200);
+  assert.equal((await h.gw.fetch(chatReq(msg),ENV,BINDING)).status,429);
+  const u=await h.gw.exportUsage('2026-12');
+  assert.deepEqual(u.callers[0].scenarios,{cheap_text:{requests:1,cost_usd:16/1e6},quality_text:{requests:1,cost_usd:44/1e6}});
+  assert.equal(u.total_usd,60/1e6);
+});
