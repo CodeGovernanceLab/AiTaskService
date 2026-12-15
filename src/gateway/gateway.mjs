@@ -113,7 +113,7 @@ async function chat(request,env,{entry,scope},deps){
     const {out,cost,error_type}=await attempt({id,hop,body,env,ledger,reserved,fields},deps);
     if(out){
       log({...fields,tokens_in:out.tokens_in,tokens_out:out.tokens_out,cost_usd:cost/1e6,status:200,latency_ms:now()-started});
-      return reply(200,{...out.response,model:body.model});
+      return reply(200,{...out.response,model:body.model,gateway:{vendor:hop.vendor,model:hop.model,fallback:i>0}});
     }
     if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
   }

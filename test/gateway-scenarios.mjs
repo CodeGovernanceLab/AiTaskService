@@ -161,3 +161,10 @@ test('usage: two scenarios share one caller cap and settle into separate rows',a
   assert.deepEqual(u.callers[0].scenarios,{cheap_text:{requests:1,cost_usd:16/1e6},quality_text:{requests:1,cost_usd:44/1e6}});
   assert.equal(u.total_usd,60/1e6);
 });
+
+test('response: names the vendor and model that answered, including after fallback',async()=>{
+  const h=harness({fetchImpl:async url=>url.includes('anthropic')?new Response('',{status:500}):ok()});
+  const r=await (await h.gw.fetch(chatReq({...msg,model:'quality_text'}),ENV,BINDING)).json();
+  assert.equal(r.model,'quality_text');
+  assert.deepEqual(r.gateway,{vendor:MODELS.scenarios.quality_text.fallback.vendor,model:MODELS.scenarios.quality_text.fallback.model,fallback:true});
+});

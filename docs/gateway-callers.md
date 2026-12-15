@@ -11,7 +11,7 @@ closed object schema (`additionalProperties: false` on each object).
 Disable SDK retries (`max_retries=0`, Node `maxRetries: 0`). Silently skip the
 run only for `error.type == "quota_exhausted"` (429). Fail on every other error,
 including `upstream_rate_limited` (503) and `upstream_unavailable` (502).
-The gateway handles fallback. All scenarios share the caller's limits.
+The gateway handles fallback. Each successful response carries `gateway: {vendor, model, fallback}` naming the hop that answered. All scenarios share the caller's limits.
 
 ## GitHub Actions
 
