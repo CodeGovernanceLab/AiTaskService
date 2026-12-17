@@ -2,8 +2,8 @@
 
 Use an OpenAI-compatible client with base URL `${AI_GATEWAY_URL}/v1` and
 `POST /v1/chat/completions`. Set `model` to an authorized scenario
-(`cheap_text`, `vision`, `quality_text`, `review` or OIDC-only `flagship_audit`).
-Use non-streaming requests. Only `vision` and `quality_text` accept user
+(`cheap_text`, `vision`, `quality_text`, `review`, OIDC-only `flagship_audit`, or `coding_agent`).
+Use non-streaming requests unless the scenario declares `stream` capability (`coding_agent` supports OpenAI-compatible SSE streaming with automatic pre-stream fallback). Only `vision` and `quality_text` accept user
 `image_url` parts with inline base64 PNG, JPEG, GIF or WebP data URLs.
 Use `response_format` with `json_object` or a named `json_schema` with a
 closed object schema (`additionalProperties: false` on each object).

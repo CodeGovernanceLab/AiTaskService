@@ -2,7 +2,7 @@ import {activeCaller,byBinding,loadRegistry} from './registry.mjs';
 import {effectiveScope,signToken,verifyToken} from './token.mjs';
 import {authorizeOidc,verifyGithubOidc} from './oidc.mjs';
 import {logEvent} from './log.mjs';
-import {callVendor,UpstreamError} from './upstream.mjs';
+import {callVendor,callVendorStream,scanSseUsage,UpstreamError} from './upstream.mjs';
 import {estimateInput,validRequest} from './request.mjs';
 
 const JSON_HEADERS={'content-type':'application/json'};
@@ -86,6 +86,60 @@ async function attempt({id,hop,body,env,ledger,reserved,fields},{ledgerFor,model
   return {out,cost:actual??reserved};
 }
 
+async function attemptStream({id,hop,body,env,ledger,reserved,fields,started},{ledgerFor,models,fetchImpl,log,now}){
+  const upstream=ledgerFor(UPSTREAM_STATE);
+  let streamRes;
+  try{
+    streamRes=await callVendorStream(models.vendors[hop.vendor],hop,body,env,{fetchImpl});
+  }catch(e){
+    const kind=e instanceof UpstreamError?e.kind:'unknown_usage';
+    const actual=kind==='unknown_usage'?null:0;
+    await ledger.settle({id,actual,now:now()});
+    if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
+    const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
+    log({...fields,status:e.status??0,error_type});
+    return {error_type};
+  }
+  const reader=streamRes.body.getReader();
+  const decoder=new TextDecoder();
+  const sse={buf:'',usage:null};
+  let settled=false;
+  const finish=async(aborted)=>{
+    if(settled)return;
+    settled=true;
+    if(!aborted)scanSseUsage(decoder.decode()+'\n',sse);
+    const u=aborted?null:sse.usage;
+    const actual=u?micro(u.tokens_in,u.tokens_out,hop):null;
+    await ledger.settle({id,actual,now:now()});
+    if(!aborted)await upstream.noteUpstream({vendor:hop.vendor,ok:true,now:now()});
+    log({...fields,tokens_in:u?.tokens_in??null,tokens_out:u?.tokens_out??null,cost_usd:(actual??reserved)/1e6,status:200,latency_ms:now()-started});
+  };
+  const readable=new ReadableStream({
+    async pull(controller){
+      try{
+        const {done,value}=await reader.read();
+        if(done){await finish(false);controller.close();return;}
+        scanSseUsage(decoder.decode(value,{stream:true}),sse);
+        controller.enqueue(value);
+      }catch(e){
+        await finish(true);
+        controller.error(e);
+      }
+    },
+    async cancel(){
+      try{await reader.cancel();}catch{}
+      await finish(true);
+    },
+  });
+  return {response:new Response(readable,{status:200,headers:{
+    'content-type':'text/event-stream; charset=utf-8',
+    'cache-control':'no-cache',
+    'x-gateway-vendor':hop.vendor,
+    'x-gateway-model':hop.model,
+    'x-gateway-fallback':String(fields.fallback),
+  }})};
+}
+
 async function chat(request,env,{entry,scope},deps){
   const {now,log,models,ledgerFor}=deps;
   const started=now(),rid=crypto.randomUUID();
@@ -99,6 +153,7 @@ async function chat(request,env,{entry,scope},deps){
   if(!scope.includes(body?.model))return fail(403,'policy_denied');
   base.scenario=body.model;
   const route=models.scenarios[body.model];
+  if(body.max_tokens===undefined&&body.max_completion_tokens!==undefined)body.max_tokens=body.max_completion_tokens;
   if(body.max_tokens===undefined)body.max_tokens=entry.limits.max_tokens;
   if(!validRequest(body,route.capabilities))return fail(400,'bad_request');
   if(body.max_tokens>entry.limits.max_tokens)return fail(403,'policy_denied');
@@ -110,6 +165,12 @@ async function chat(request,env,{entry,scope},deps){
     const r=await ledger.reserve({id,scenario:body.model,cost:reserved,...caps(entry.limits),now:now()});
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
     const fields={...base,vendor:hop.vendor,model:hop.model,fallback:i>0};
+    if(body.stream){
+      const {response,error_type}=await attemptStream({id,hop,body,env,ledger,reserved,fields,started},deps);
+      if(response)return response;
+      if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
+      continue;
+    }
     const {out,cost,error_type}=await attempt({id,hop,body,env,ledger,reserved,fields},deps);
     if(out){
       log({...fields,tokens_in:out.tokens_in,tokens_out:out.tokens_out,cost_usd:cost/1e6,status:200,latency_ms:now()-started});

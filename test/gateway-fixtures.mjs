@@ -9,7 +9,7 @@ const SCHEMA=read('gateway-callers.schema.json'),MODELS=read('gateway-models.jso
 const clone=o=>structuredClone(o);
 const T0=Date.UTC(2026,11,15,12,0,0);
 const KEYS={k1:'secret-one-secret-one-secret-one!!',k2:'secret-two-secret-two-secret-two!!'};
-const ENV={GATEWAY_SIGNING_KEYS:JSON.stringify(KEYS),GATEWAY_ACTIVE_KID:'k1',ANTHROPIC_API_KEY:'sk-ant-FAKEKEY',GEMINI_API_KEY:'gm-FAKEKEY',OPENAI_API_KEY:'oa-FAKE'};
+const ENV={GATEWAY_SIGNING_KEYS:JSON.stringify(KEYS),GATEWAY_ACTIVE_KID:'k1',ANTHROPIC_API_KEY:'sk-ant-FAKEKEY',GEMINI_API_KEY:'gm-FAKEKEY',OPENAI_API_KEY:'oa-FAKE',OPENCODE_API_KEY:'oc-FAKE'};
 const memStorage=()=>{const m=new Map();return {get:async k=>{await Promise.resolve();return m.get(k);},put:async(k,v)=>{await Promise.resolve();m.set(k,structuredClone(v));}};};
 
 const WORKFLOW='Org/repo/.github/workflows/fix.yml@refs/heads/main';

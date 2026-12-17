@@ -168,3 +168,77 @@ test('response: names the vendor and model that answered, including after fallba
   assert.equal(r.model,'quality_text');
   assert.deepEqual(r.gateway,{vendor:MODELS.scenarios.quality_text.fallback.vendor,model:MODELS.scenarios.quality_text.fallback.model,fallback:true});
 });
+
+function sseResponse(chunks){
+  const enc=new TextEncoder();
+  return new Response(new ReadableStream({
+    start(c){for(const s of chunks)c.enqueue(enc.encode(s));c.close();}
+  }),{status:200,headers:{'content-type':'text/event-stream'}});
+}
+
+test('stream: coding_agent streams SSE from opencode_go and settles exact usage',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['coding_agent'];
+  const h=harness({registryJson,fetchImpl:async()=>sseResponse([
+    'data: {"id":"c1","choices":[{"index":0,"delta":{"content":"hel"}}]}\n\n',
+    'data: {"id":"c1","choices":[{"index":0,"delta":{"content":"lo"}}],"usage":{"prompt_tokens":120,"completion_tokens":30}}\n\n',
+    'data: [DONE]\n\n',
+  ])});
+  const res=await h.gw.fetch(chatReq({model:'coding_agent',messages:[{role:'developer',content:'fix'},{role:'user',content:'hi'}],stream:true,max_completion_tokens:256}),ENV,BINDING);
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('x-gateway-vendor'),'opencode_go');
+  assert.equal(res.headers.get('x-gateway-model'),'glm-5.3');
+  assert.equal(res.headers.get('x-gateway-fallback'),'false');
+  const text=await res.text();
+  assert.ok(text.includes('"content":"hel"')&&text.includes('[DONE]'));
+  assert.equal(sent(h).stream,true);
+  assert.deepEqual(sent(h).stream_options,{include_usage:true});
+  assert.equal(sent(h).max_tokens,256);
+  const log=JSON.parse(h.logs.at(-1));
+  assert.equal(log.tokens_in,120);assert.equal(log.tokens_out,30);assert.equal(log.cost_usd,0);
+});
+
+test('stream: coding_agent fails over to gemini SSE when opencode_go returns 402/429 and settles real cost',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['coding_agent'];
+  const h=harness({registryJson,fetchImpl:async url=>url.includes('opencode.ai')
+    ?new Response('quota paused',{status:402})
+    :sseResponse(['data: {"id":"g1","choices":[{"index":0,"delta":{"content":"ok"}}]}\n\n',
+      'data: {"id":"g1","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n','data: [DONE]\n\n'])});
+  const res=await h.gw.fetch(chatReq({model:'coding_agent',messages:toolTurn,tools:TOOLS,stream:true,max_tokens:100}),ENV,BINDING);
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('x-gateway-vendor'),'gemini');
+  assert.equal(res.headers.get('x-gateway-fallback'),'true');
+  const text=await res.text();
+  assert.ok(text.includes('"content":"ok"'));
+  const u=await h.gw.exportUsage('2026-12');
+  assert.deepEqual(u.callers[0].scenarios.coding_agent,{requests:2,cost_usd:150/1e6});
+  const down=await h.ledgerFor(UPSTREAM_STATE).upstream({now:T0});
+  assert.ok(down.opencode_go);
+});
+
+test('stream: non-streaming scenarios reject stream:true before any reservation',async()=>{
+  const h=harness({fetchImpl:async()=>ok()});
+  const res=await h.gw.fetch(chatReq({...msg,model:'cheap_text',stream:true}),ENV,BINDING);
+  assert.equal(res.status,400);
+  assert.equal((await res.json()).error.type,'bad_request');
+  assert.equal(h.ledgers.size,0);
+});
+
+test('stream: cancelled mid-stream retains conservative reserved cost',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['coding_agent'];
+  const h=harness({registryJson,fetchImpl:async url=>url.includes('opencode.ai')
+    ?new Response('paused',{status:429})
+    :new Response(new ReadableStream({
+      start(c){c.enqueue(new TextEncoder().encode('data: {"id":"g1","choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n'));}
+    }),{status:200})});
+  const res=await h.gw.fetch(chatReq({model:'coding_agent',messages:[{role:'user',content:'hi'}],stream:true,max_tokens:100}),ENV,BINDING);
+  assert.equal(res.status,200);
+  const reader=res.body.getReader();
+  const first=await reader.read();
+  assert.equal(first.done,false);
+  await reader.cancel();
+  const u=await h.gw.exportUsage('2026-12');
+  assert.ok(u.callers[0].scenarios.coding_agent.cost_usd>0);
+});
