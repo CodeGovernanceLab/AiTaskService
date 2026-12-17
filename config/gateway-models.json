@@ -21,6 +21,11 @@
       "api": "openai",
       "base_url": "https://opencode.ai/inference/go/openai/v1",
       "key_env": "OPENCODE_API_KEY"
+    },
+    "deepseek": {
+      "api": "openai",
+      "base_url": "https://api.deepseek.com/v1",
+      "key_env": "DEEPSEEK_API_KEY"
     }
   },
   "scenarios": {

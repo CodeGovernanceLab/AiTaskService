@@ -4,7 +4,7 @@ Shared Cloudflare Workers core for organization-isolated AI task services (OAuth
 
 ## AI gateway
 
-`src/gateway/` is a separate Worker that holds one vendor key per provider and routes OpenAI-compatible chat completions by scenario (`cheap_text`, `vision`, `quality_text`, `review`, `flagship_audit`, `coding_agent`). Callers authenticate with GitHub Actions OIDC (through `.github/actions/gateway-token`) or a same-account Service Binding, and never name a vendor. Scenarios live in `config/gateway-models.json`; public callers in `config/gateway-callers.json`. The caller contract is in [docs/gateway-callers.md](docs/gateway-callers.md). Vendor keys use the standard names `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` and `OPENCODE_API_KEY`.
+`src/gateway/` is a separate Worker that holds one vendor key per provider and routes OpenAI-compatible chat completions by scenario (`cheap_text`, `vision`, `quality_text`, `review`, `flagship_audit`, `coding_agent`). Callers authenticate with GitHub Actions OIDC (through `.github/actions/gateway-token`) or a same-account Service Binding, and never name a vendor. Scenarios live in `config/gateway-models.json`; public callers in `config/gateway-callers.json`. The caller contract is in [docs/gateway-callers.md](docs/gateway-callers.md). Vendor keys use the standard names `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENCODE_API_KEY` and `DEEPSEEK_API_KEY`.
 
 ## Architecture
 
