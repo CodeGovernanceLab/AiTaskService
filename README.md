@@ -8,26 +8,11 @@ Shared Cloudflare Workers core for organization-isolated AI task services (OAuth
 
 ## Architecture
 
-`CodeGovernanceLab/AiTaskService` is the single canonical source for the Cloudflare Workers task-service runtime (`@codegovernancelab/ai-task-service`). Business repositories (`QuantStrategyLab/QuantAIService`, `PigbibiGovOps/PersonalAIService`, etc.) remain in their own organizations and consume this core via a pinned Git submodule (`vendor/ai-task-service`) and a local file dependency in `package.json` (works in hardened npm environments where `github:` and remote tarballs are disabled):
+`CodeGovernanceLab/AiTaskService` is the single canonical repository for both the central AI gateway Worker (`src/gateway/`, deployed as `cgl-ai-gateway` via `CodeGovernanceLab/AgentOpsRecords`) and the reusable task-service core (`@codegovernancelab/ai-task-service`).
 
-```json
-{
-  "dependencies": {
-    "@codegovernancelab/ai-task-service": "file:./vendor/ai-task-service"
-  }
-}
-```json
-{
-  "dependencies": {
-    "@codegovernancelab/ai-task-service": "github:CodeGovernanceLab/AiTaskService#<40-char-commit-sha>"
-  }
-}
-```
-
-Each consumer keeps only:
-- Its own private `wrangler.toml` / `wrangler.example.jsonc` (Worker name, Durable Object binding, org-specific env vars, and Secrets).
-- A minimal `src/worker.mjs` wrapper that re-exports its existing Durable Object class name (e.g., `QuantTaskStore as PersonalTaskStore` or `PigbibiTaskStore as PersonalTaskStore`) so Cloudflare Durable Object SQLite state stays 100% intact with zero migration risk.
-- Any org-specific Python scripts, prompts, or business workflows.
+- **Production gateway deployment**: `CodeGovernanceLab/AgentOpsRecords` pins a reviewed full commit SHA in `gateway/release.json`, merges private caller registrations (`gateway/callers.private.json`), builds `dist/gateway.mjs`, and deploys to Cloudflare Workers with upstream vendor keys stored exclusively in the protected `gateway-production` environment.
+- **Zero dispersed LLM keys**: downstream GitHub Actions workflows authenticate via GitHub Actions OIDC (`id-token: write`, `refs/heads/main`) using `.github/actions/gateway-token`, and same-account Cloudflare Workers authenticate via Cloudflare Service Bindings.
+- **Standalone / legacy consumers**: any downstream runtime embedding `@codegovernancelab/ai-task-service` consumes a pinned commit (for example via a local submodule `"@codegovernancelab/ai-task-service": "file:./vendor/ai-task-service"`) and keeps its own private `wrangler.toml` / `wrangler.example.jsonc`.
 
 ## Local verification
 
