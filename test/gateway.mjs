@@ -349,6 +349,8 @@ test('registry: validate both hops, even on unused scenarios',async()=>{
   assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','quality_text','review','vision']);
   assert.deepEqual(REAL.callers[0].scenarios,['cheap_text','quality_text']);
   assert.equal(MODELS.vendors.opencode_go.key_env,'OPENCODE_API_KEY');
+  assert.equal(MODELS.vendors.deepseek.key_env,'DEEPSEEK_API_KEY');
+  assert.equal(MODELS.vendors.deepseek.base_url,'https://api.deepseek.com/v1');
   assert.equal(MODELS.scenarios.flagship_audit.fallback,undefined);
   for(const mutate of [
     m=>{delete m.scenarios.vision.primary;},
