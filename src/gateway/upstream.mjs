@@ -62,7 +62,8 @@ export function buildRequest(vendor,hop,body,env){
   if(vendor.api==='anthropic')
     return {url:`${vendor.base_url}/messages`,headers:{'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'},body:JSON.stringify(toAnthropic(body,hop))};
   const headers={'authorization':`Bearer ${key}`,'content-type':'application/json'};
-  const payload={model:hop.model,max_tokens:body.max_tokens,messages:body.messages};// explicit field list: nothing else is forwarded
+  const maxTokensKey=new URL(vendor.base_url).hostname==='api.openai.com'?'max_completion_tokens':'max_tokens';
+  const payload={model:hop.model,[maxTokensKey]:body.max_tokens,messages:body.messages};// explicit field list: nothing else is forwarded
   for(const k of ['temperature','tools','tool_choice','response_format'])if(body[k]!==undefined)payload[k]=body[k];
   return {url:`${vendor.base_url}/chat/completions`,headers,body:JSON.stringify(payload)};
 }

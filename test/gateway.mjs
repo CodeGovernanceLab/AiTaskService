@@ -95,7 +95,10 @@ test('gateway: OIDC exchange then chat with the short-lived token; PR context ge
   const r=await h.gw.fetch(chatReq({model:'flagship_audit',messages:[{role:'user',content:'fix'}],max_tokens:100},token),ENV);
   assert.equal(r.status,200);
   assert.equal(h.calls[0].url,'https://api.openai.com/v1/chat/completions');
-  assert.equal(JSON.parse(h.calls[0].init.body).model,'gpt-6-luna');
+  const openaiBody=JSON.parse(h.calls[0].init.body);
+  assert.equal(openaiBody.model,'gpt-6-luna');
+  assert.equal(openaiBody.max_completion_tokens,100);
+  assert.equal(openaiBody.max_tokens,undefined);
   const claims=await verifyToken(token,{keys:KEYS},T0);
   assert.deepEqual(claims.scn,['review','flagship_audit']);
   assert.ok(!('cls' in claims)&&!('models' in claims));
