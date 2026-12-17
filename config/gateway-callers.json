@@ -67,25 +67,26 @@
       }
     },
     {
-      "id": "qais-monthly-audit",
+      "id": "agentops-monthly-audit",
       "managed": true,
-      "purpose": "QuantAIService monthly flagship audit",
+      "purpose": "AgentOps monthly multi-model post-merge audit",
       "owner": "owner",
       "enabled": true,
       "auth": {
         "type": "github_oidc",
-        "repository_id": 1287918184,
+        "repository_id": 1482719881,
         "ref": "refs/heads/main",
         "workflow_claim": "workflow_ref",
-        "workflow": "QuantStrategyLab/QuantAIService/.github/workflows/monthly-orchestrator.yml@refs/heads/main"
+        "workflow": "CodeGovernanceLab/AgentOps/.github/workflows/monthly-audit.yml@refs/heads/main"
       },
       "scenarios": [
+        "review",
         "flagship_audit"
       ],
       "limits": {
-        "daily_requests": 10,
+        "daily_requests": 50,
         "monthly_cost_usd": 5,
-        "max_tokens": 8192
+        "max_tokens": 4096
       }
     },
     {
