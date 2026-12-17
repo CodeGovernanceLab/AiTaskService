@@ -55,7 +55,7 @@
               },
               "scenarios": {
                 "type": "array", "minItems": 1, "uniqueItems": true,
-                "items": {"enum": ["cheap_text", "vision", "quality_text", "review", "flagship_audit"]}
+                "items": {"enum": ["cheap_text", "vision", "quality_text", "review", "flagship_audit", "coding_agent"]}
               },
               "limits": {
                 "type": "object", "additionalProperties": false,

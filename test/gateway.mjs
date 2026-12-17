@@ -30,7 +30,7 @@ test('registry: fails closed on invalid input',async()=>{
     const r=clone(REAL);mut(r);
     await assert.rejects(loadRegistry({registry:r,schema:SCHEMA,models:MODELS}),RegistryError);
   }
-  const m=clone(MODELS);m.scenarios.cheap_text.fallback.vendor='opencode_go';
+  const m=clone(MODELS);m.scenarios.cheap_text.fallback.vendor='unknown_vendor';
   await assert.rejects(loadRegistry({registry:REAL,schema:SCHEMA,models:m}),RegistryError);
   const {gw}=harness({registryJson:{version:2,callers:[]}});
   const res=await gw.fetch(chatReq(msg),ENV,BINDING);
@@ -346,9 +346,9 @@ test('contract: invalid tool-call arguments in history are a 400, not a spend',a
 });
 
 test('registry: validate both hops, even on unused scenarios',async()=>{
-  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','flagship_audit','quality_text','review','vision']);
+  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','quality_text','review','vision']);
   assert.deepEqual(REAL.callers[0].scenarios,['cheap_text','quality_text']);
-  assert.equal(MODELS.vendors.opencode_go,undefined);
+  assert.equal(MODELS.vendors.opencode_go.key_env,'OPENCODE_API_KEY');
   assert.equal(MODELS.scenarios.flagship_audit.fallback,undefined);
   for(const mutate of [
     m=>{delete m.scenarios.vision.primary;},
@@ -358,8 +358,7 @@ test('registry: validate both hops, even on unused scenarios',async()=>{
     m=>{m.scenarios.review.primary.capabilities=['text'];},
     m=>{m.scenarios.review.fallback.capabilities=['text'];},
     m=>{delete m.scenarios.cheap_text.fallback.price_out;},
-    m=>{m.vendors.opencode_go=m.vendors.openai;m.scenarios.review.primary.vendor='opencode_go';},
-    m=>{m.scenarios.coding_agent=m.scenarios.review;},
+    m=>{m.scenarios.coding_agent.fallback=m.scenarios.review.primary;}, // anthropic cannot satisfy stream capability
   ]){
     const models=clone(MODELS);
     mutate(models);

@@ -2,22 +2,23 @@ import {outputValid} from '../validation.mjs';
 
 export class RegistryError extends Error{constructor(m){super(m);this.name='RegistryError';}}
 const bad=m=>{throw new RegistryError(m);};
-const capabilities=['text','vision','json','tools'];
+const capabilities=['text','vision','json','tools','stream'];
 const validPrice=p=>Number.isFinite(p)&&p>=0;
 
 function validateHop(hop,required,vendors){
-  if(!hop||hop.vendor==='opencode_go'||!Object.hasOwn(vendors,hop.vendor))bad('unknown vendor');
+  if(!hop||!Object.hasOwn(vendors,hop.vendor))bad('unknown vendor');
   if(!['openai','anthropic'].includes(vendors[hop.vendor]?.api))bad('unknown adapter');
   if(typeof hop.model!=='string'||!hop.model||!validPrice(hop.price_in)||!validPrice(hop.price_out))bad('invalid hop');
   if(!Array.isArray(hop.capabilities)||!required.every(c=>hop.capabilities.includes(c)))bad('missing hop capability');
+  if((required.includes('stream')||hop.capabilities.includes('stream'))&&vendors[hop.vendor].api!=='openai')bad('stream requires openai adapter');
 }
 
 // Check even routes without a registered caller, including both hops.
 function validateScenarios({scenarios,vendors}){
-  if(!scenarios||!vendors||Object.hasOwn(vendors,'opencode_go'))bad('invalid model registry');
+  if(!scenarios||!vendors)bad('invalid model registry');
   for(const [name,route] of Object.entries(scenarios)){
     const required=route?.capabilities;
-    if(name==='coding_agent'||!Array.isArray(required)||!required.includes('text')||
+    if(!Array.isArray(required)||!required.includes('text')||
       !required.every(c=>capabilities.includes(c)))bad('invalid scenario');
     validateHop(route.primary,required,vendors);
     if(route.fallback!==undefined)validateHop(route.fallback,required,vendors);

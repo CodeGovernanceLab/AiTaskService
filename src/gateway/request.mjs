@@ -1,7 +1,7 @@
 // Only inline images in user messages can travel through both adapters.
 const IMAGE_URL=/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 export const IMAGE_TOKENS=16384;
-const ROLES=['system','user','assistant','tool'];
+const ROLES=['system','developer','user','assistant','tool'];
 
 export function imageSource(part){
   const url=part.image_url?.url;
@@ -59,8 +59,9 @@ function closedSchema(node){
 }
 
 export function validRequest(body,capabilities){
-  const {messages,max_tokens:max}=body;
-  return !body.stream&&Number.isInteger(max)&&max>0&&Array.isArray(messages)&&messages.length>0&&
+  const {messages,max_tokens:max,stream}=body;
+  const streamOk=stream===undefined||stream===false||(stream===true&&capabilities.includes('stream'));
+  return streamOk&&Number.isInteger(max)&&max>0&&Array.isArray(messages)&&messages.length>0&&
     messages.every(m=>validMessage(m,capabilities))&&validTools(body,capabilities)&&validFormat(body.response_format,capabilities);
 }
 

@@ -29,7 +29,7 @@ function anthropicMessages(body){
   for(const m of body.messages){
     if(m.role==='user'){push('user',userBlocks(m.content));continue;}
     const t=textOf(m.content);
-    if(m.role==='system')sys.push(t);
+    if(m.role==='system'||m.role==='developer')sys.push(t);
     else if(m.role==='tool')push('user',[{type:'tool_result',tool_use_id:m.tool_call_id,content:t}]);
     else if(m.role==='assistant'){
       const blocks=t?[{type:'text',text:t}]:[];
@@ -59,12 +59,15 @@ function toAnthropic(body,hop){
 }
 export function buildRequest(vendor,hop,body,env){
   const key=env[vendor.key_env];if(!key)throw new UpstreamError('not_configured',0);
-  if(vendor.api==='anthropic')
+  if(vendor.api==='anthropic'){
+    if(body.stream)throw new UpstreamError('http_error',400);
     return {url:`${vendor.base_url}/messages`,headers:{'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'},body:JSON.stringify(toAnthropic(body,hop))};
+  }
   const headers={'authorization':`Bearer ${key}`,'content-type':'application/json'};
   const maxTokensKey=new URL(vendor.base_url).hostname==='api.openai.com'?'max_completion_tokens':'max_tokens';
   const payload={model:hop.model,[maxTokensKey]:body.max_tokens,messages:body.messages};// explicit field list: nothing else is forwarded
   for(const k of ['temperature','tools','tool_choice','response_format'])if(body[k]!==undefined)payload[k]=body[k];
+  if(body.stream){payload.stream=true;payload.stream_options={include_usage:true};}
   return {url:`${vendor.base_url}/chat/completions`,headers,body:JSON.stringify(payload)};
 }
 function anthropicMessage(blocks,format){
@@ -108,6 +111,33 @@ export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=
     if(json.error)throw new Error('upstream error');
     return parseResponse(vendor,hop,json,body.response_format);
   }catch{throw new UpstreamError('unknown_usage',res.status,usage);}
+}
+export async function callVendorStream(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=120000}){
+  const req=buildRequest(vendor,hop,{...body,stream:true},env);
+  let res;
+  try{res=await fetchImpl(req.url,{method:'POST',headers:req.headers,body:req.body,redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});}
+  catch{throw new UpstreamError('unknown_usage',0);}
+  if(!res.ok){
+    try{await res.body?.cancel();}catch{}
+    throw new UpstreamError(res.status===429?'rate_limited':'http_error',res.status);
+  }
+  if(!res.body)throw new UpstreamError('unknown_usage',res.status);
+  return {body:res.body,contentType:res.headers.get('content-type')||'text/event-stream; charset=utf-8'};
+}
+export function scanSseUsage(text,state){
+  const combined=state.buf+text;
+  const lines=combined.split('\n');
+  state.buf=lines.pop()??'';
+  for(const raw of lines){
+    const line=raw.trim();
+    if(!line.startsWith('data:'))continue;
+    const data=line.slice(5).trim();
+    if(!data||data==='[DONE]')continue;
+    try{
+      const usage=knownUsage({api:'openai'},JSON.parse(data));
+      if(usage)state.usage=usage;
+    }catch{}
+  }
 }
 // Usage is read independently of the message, so a response that cannot be parsed still settles at its real cost.
 function knownUsage(vendor,json){

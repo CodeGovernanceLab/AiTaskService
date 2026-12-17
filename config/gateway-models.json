@@ -16,6 +16,11 @@
       "api": "openai",
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "key_env": "GEMINI_API_KEY"
+    },
+    "opencode_go": {
+      "api": "openai",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "key_env": "OPENCODE_API_KEY"
     }
   },
   "scenarios": {
@@ -95,6 +100,23 @@
         "price_in": 0.1,
         "price_out": 0.5,
         "capabilities": ["text", "vision", "json"]
+      }
+    },
+    "coding_agent": {
+      "capabilities": ["text", "tools", "stream"],
+      "primary": {
+        "vendor": "opencode_go",
+        "model": "glm-5.3",
+        "price_in": 0,
+        "price_out": 0,
+        "capabilities": ["text", "vision", "json", "tools", "stream"]
+      },
+      "fallback": {
+        "vendor": "gemini",
+        "model": "gemini-3.8-flash",
+        "price_in": 0.75,
+        "price_out": 3.75,
+        "capabilities": ["text", "vision", "json", "tools", "stream"]
       }
     }
   }
