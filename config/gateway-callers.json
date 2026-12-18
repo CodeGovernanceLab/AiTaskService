@@ -112,6 +112,29 @@
       }
     },
     {
+      "id": "legal-advisor-assistant",
+      "managed": true,
+      "purpose": "LegalAdvisorAssistant CAPTCHA/vision and text classification",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1489115669,
+        "ref": "refs/heads/main",
+        "workflow_claim": "workflow_ref",
+        "workflow": "PigbibiGovOps/LegalAdvisorAssistant/.github/workflows/deploy-macmini.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "vision",
+        "cheap_text"
+      ],
+      "limits": {
+        "daily_requests": 300,
+        "monthly_cost_usd": 5,
+        "max_tokens": 4096
+      }
+    },
+    {
       "id": "gdei-assistant",
       "managed": false,
       "reason": "Production service on region-routed domestic vendors (Doubao, Qwen, DeepSeek); stays on its direct path until the Owner opts in (migrates last)."
