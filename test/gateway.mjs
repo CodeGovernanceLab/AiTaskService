@@ -412,3 +412,46 @@ test('gateway: chat and quota enforce the same scope intersection without wideni
   assert.equal(h.calls.length,1);
 });
 
+test('gateway: machine_secret mints 1h JWT and rejects wrong/short secrets',async()=>{
+  const reg=clone(REAL);
+  reg.callers.push({
+    id:'macmini-host',managed:true,purpose:'Managed local host caller test',owner:'owner',enabled:true,
+    auth:{type:'machine_secret',secret_env:'HOST_GW_SECRET'},
+    scenarios:['vision','cheap_text'],
+    limits:{daily_requests:50,monthly_cost_usd:2,max_tokens:1024}
+  });
+  const h=harness({registryJson:reg,fetchImpl:async()=>ok()});
+  const goodSecret='s'.repeat(40);
+  const envWithSecret={...ENV,HOST_GW_SECRET:goodSecret};
+  const mintReq=(sec,cid='macmini-host')=>new Request('https://gw.test/v1/token/machine',{
+    method:'POST',headers:{authorization:`Bearer ${sec}`,'x-caller-id':cid}
+  });
+  assert.equal((await h.gw.fetch(mintReq('wrong-secret-012345678901234567890123456'),envWithSecret)).status,401);
+  assert.equal((await h.gw.fetch(mintReq(goodSecret,'qsl-telegram-assistant'),envWithSecret)).status,403);
+  assert.equal((await h.gw.fetch(mintReq('short'),{...ENV,HOST_GW_SECRET:'short'})).status,401);
+  const r=await h.gw.fetch(mintReq(goodSecret),envWithSecret);
+  assert.equal(r.status,200);
+  const {token}=await r.json();
+  const chatRes=await h.gw.fetch(chatReq({...msg,model:'cheap_text'},token),envWithSecret);
+  assert.equal(chatRes.status,200);
+});
+
+test('gateway: budget soft-downgrades quality_text to cheap_text when <=20% monthly budget remains',async()=>{
+  const reg=clone(REAL);
+  reg.callers.push({
+    id:'budget-caller',managed:true,purpose:'Budget downgrade caller test',owner:'owner',enabled:true,
+    auth:{type:'service_binding',binding:'BUDGET_CALLER'},
+    scenarios:['quality_text','cheap_text'],
+    limits:{daily_requests:50,monthly_cost_usd:1,max_tokens:512}
+  });
+  const h=harness({registryJson:reg,fetchImpl:async()=>ok()});
+  const led=h.ledgerFor('budget-caller');
+  await led.reserve({id:'seed',scenario:'quality_text',cost:850_000,dailyCap:50,monthlyCapMicro:1_000_000,now:T0});
+  await led.settle({id:'seed',actual:850_000,now:T0});
+  const res=await h.gw.fetch(chatReq({...msg,model:'quality_text'}),ENV,{binding:'BUDGET_CALLER'});
+  assert.equal(res.status,200);
+  const data=await res.json();
+  assert.equal(data.model,'cheap_text');
+  assert.equal(data.gateway.downgraded_from,'quality_text');
+});
+

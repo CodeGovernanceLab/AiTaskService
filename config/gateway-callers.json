@@ -114,15 +114,12 @@
     {
       "id": "legal-advisor-assistant",
       "managed": true,
-      "purpose": "LegalAdvisorAssistant CAPTCHA/vision and text classification",
+      "purpose": "LegalAdvisorAssistant mac-mini CAPTCHA/vision and text routing",
       "owner": "owner",
       "enabled": true,
       "auth": {
-        "type": "github_oidc",
-        "repository_id": 1489115669,
-        "ref": "refs/heads/main",
-        "workflow_claim": "workflow_ref",
-        "workflow": "PigbibiGovOps/LegalAdvisorAssistant/.github/workflows/deploy-macmini.yml@refs/heads/main"
+        "type": "machine_secret",
+        "secret_env": "LEGAL_ADVISOR_GATEWAY_SECRET"
       },
       "scenarios": [
         "vision",
