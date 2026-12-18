@@ -50,6 +50,14 @@
                       "type": {"const": "service_binding"},
                       "binding": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{2,60}$"}
                     }
+                  },
+                  {
+                    "type": "object", "additionalProperties": false,
+                    "required": ["type", "secret_env"],
+                    "properties": {
+                      "type": {"const": "machine_secret"},
+                      "secret_env": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{2,60}$"}
+                    }
                   }
                 ]
               },

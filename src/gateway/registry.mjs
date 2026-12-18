@@ -31,7 +31,11 @@ function validateCaller(c,scenarios,identities){
     if(name==='flagship_audit'&&c.auth.type!=='github_oidc')bad('flagship_audit requires github_oidc');
   }
   const a=c.auth;
-  const key=a.type==='service_binding'?a.binding:`${a.repository_id}|${a.workflow_claim}|${a.workflow}`;
+  const key=a.type==='service_binding'
+    ?a.binding
+    :a.type==='machine_secret'
+      ?`machine:${a.secret_env}`
+      :`${a.repository_id}|${a.workflow_claim}|${a.workflow}`;
   if(identities.has(key))bad('duplicate auth identity');
   identities.add(key);
 }

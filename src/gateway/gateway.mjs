@@ -33,6 +33,36 @@ async function mint(request,env,reg,{getJwks,now,log}){
   return reply(200,t);
 }
 
+const encBytes=new TextEncoder();
+function secretMatches(provided,expected){
+  if(typeof provided!=='string'||typeof expected!=='string'||expected.length<32)return false;
+  const a=encBytes.encode(provided),b=encBytes.encode(expected);
+  if(a.length!==b.length)return false;
+  let diff=0;
+  for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+  return diff===0;
+}
+
+async function mintMachine(request,env,reg,{now,log}){
+  const callerId=String(request.headers.get('x-caller-id')??'').trim();
+  const provided=bearer(request);
+  if(!callerId||!provided)return err(401,'invalid_token');
+  const entry=activeCaller(reg,callerId);
+  if(!entry||entry.auth?.type!=='machine_secret'){
+    log({event:'token_machine',caller:callerId,status:403,error_type:'caller_not_registered'});
+    return err(403,'caller_not_registered');
+  }
+  const expected=env?.[entry.auth.secret_env];
+  if(!secretMatches(provided,expected)){
+    log({event:'token_machine',caller:entry.id,status:401,error_type:'invalid_token'});
+    return err(401,'invalid_token');
+  }
+  const keys=JSON.parse(env.GATEWAY_SIGNING_KEYS??'{}');
+  const t=await signToken({sub:entry.id,scn:entry.scenarios},{keys,activeKid:env.GATEWAY_ACTIVE_KID},now());
+  log({event:'token_machine',caller:entry.id,scenarios:entry.scenarios.join(','),status:200});
+  return reply(200,t);
+}
+
 async function authenticate(request,env,reg,identity,now){
   if(identity){
     const entry=byBinding(reg,identity.binding);
@@ -159,12 +189,25 @@ async function chat(request,env,{entry,scope},deps){
   if(body.max_tokens>entry.limits.max_tokens)return fail(403,'policy_denied');
 
   const inTokens=estimateInput(body),ledger=ledgerFor(entry.id);
+  let effectiveScenario=body.model,downgradedFrom=null;
+  if(body.model==='quality_text'&&scope.includes('cheap_text')&&entry.limits.monthly_cost_usd>0){
+    const hasImages=body.messages.some(m=>Array.isArray(m.content)&&m.content.some(p=>p?.type==='image_url'));
+    if(!hasImages){
+      const rem=await ledger.remaining({...caps(entry.limits),now:now()});
+      const monthlyCap=Math.round(entry.limits.monthly_cost_usd*1e6);
+      if(rem.monthly_micro>0&&rem.monthly_micro<=Math.floor(monthlyCap*0.2)){
+        effectiveScenario='cheap_text';
+        downgradedFrom='quality_text';
+      }
+    }
+  }
+  const effectiveRoute=models.scenarios[effectiveScenario];
   let rateLimitedOnly=true;
-  for(const [i,hop] of hopsOf(route).entries()){
+  for(const [i,hop] of hopsOf(effectiveRoute).entries()){
     const id=`${rid}:${i}`,reserved=micro(inTokens,body.max_tokens,hop);
-    const r=await ledger.reserve({id,scenario:body.model,cost:reserved,...caps(entry.limits),now:now()});
+    const r=await ledger.reserve({id,scenario:effectiveScenario,cost:reserved,...caps(entry.limits),now:now()});
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
-    const fields={...base,vendor:hop.vendor,model:hop.model,fallback:i>0};
+    const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0};
     if(body.stream){
       const {response,error_type}=await attemptStream({id,hop,body,env,ledger,reserved,fields,started},deps);
       if(response)return response;
@@ -174,7 +217,8 @@ async function chat(request,env,{entry,scope},deps){
     const {out,cost,error_type}=await attempt({id,hop,body,env,ledger,reserved,fields},deps);
     if(out){
       log({...fields,tokens_in:out.tokens_in,tokens_out:out.tokens_out,cost_usd:cost/1e6,status:200,latency_ms:now()-started});
-      return reply(200,{...out.response,model:body.model,gateway:{vendor:hop.vendor,model:hop.model,fallback:i>0}});
+      const gwMeta={vendor:hop.vendor,model:hop.model,fallback:i>0,...(downgradedFrom?{downgraded_from:downgradedFrom}:{})};
+      return reply(200,{...out.response,model:effectiveScenario,gateway:gwMeta});
     }
     if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
   }
@@ -192,6 +236,7 @@ export function createGateway(options){
       try{reg=await init();}catch{deps.log({event:'init',status:503,error_type:'registry_invalid'});return err(503,'gateway_misconfigured');}
       const {pathname}=new URL(request.url),m=request.method;
       if(pathname==='/v1/token')return m==='POST'&&!identity?mint(request,env,reg,deps):err(405,'method_not_allowed');
+      if(pathname==='/v1/token/machine')return m==='POST'&&!identity?mintMachine(request,env,reg,deps):err(405,'method_not_allowed');
       if(pathname!=='/v1/quota'&&pathname!=='/v1/chat/completions')return err(404,'not_found');
       if(m!==(pathname==='/v1/quota'?'GET':'POST'))return err(405,'method_not_allowed');
       const auth=await authenticate(request,env,reg,identity,deps.now);
