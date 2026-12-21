@@ -212,7 +212,8 @@ test('stream: coding_agent fails over to gemini SSE when opencode_go returns 402
   const text=await res.text();
   assert.ok(text.includes('"content":"ok"'));
   const u=await h.gw.exportUsage('2026-12');
-  assert.deepEqual(u.callers[0].scenarios.coding_agent,{requests:2,cost_usd:150/1e6});
+  const {price_in,price_out}=MODELS.scenarios.coding_agent.fallback;
+  assert.deepEqual(u.callers[0].scenarios.coding_agent,{requests:2,cost_usd:(100*price_in+20*price_out)/1e6});
   const down=await h.ledgerFor(UPSTREAM_STATE).upstream({now:T0});
   assert.ok(down.opencode_go);
 });
