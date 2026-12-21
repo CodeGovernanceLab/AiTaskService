@@ -9,6 +9,7 @@ function validateHop(hop,required,vendors){
   if(!hop||!Object.hasOwn(vendors,hop.vendor))bad('unknown vendor');
   if(!['openai','anthropic'].includes(vendors[hop.vendor]?.api))bad('unknown adapter');
   if(typeof hop.model!=='string'||!hop.model||!validPrice(hop.price_in)||!validPrice(hop.price_out))bad('invalid hop');
+  if(hop.thinking!==undefined&&(!['disabled','between_tools'].includes(hop.thinking)||vendors[hop.vendor].api!=='anthropic'))bad('invalid hop thinking');
   if(!Array.isArray(hop.capabilities)||!required.every(c=>hop.capabilities.includes(c)))bad('missing hop capability');
   if((required.includes('stream')||hop.capabilities.includes('stream'))&&vendors[hop.vendor].api!=='openai')bad('stream requires openai adapter');
 }

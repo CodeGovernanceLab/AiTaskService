@@ -46,15 +46,18 @@ function toAnthropic(body,hop){
     const schema=body.response_format.type==='json_object'?OBJECT_ENVELOPE:body.response_format.json_schema.schema;
     p.output_config={format:{type:'json_schema',schema}};
   }
-  if(sys.length)p.system=sys.join('\n');
-  if(body.temperature!==undefined)p.temperature=body.temperature;
+  // Current Claude models reject non-default sampling, so temperature is never forwarded.
+  // Thinking is on by default and spends max_tokens; short-answer hops set it in the registry.
+  if(hop.thinking)p.thinking={type:hop.thinking};
   if(body.tools?.length&&body.tool_choice!=='none'){
     p.tools=body.tools.map(x=>({name:x.function.name,description:x.function.description??'',input_schema:x.function.parameters??{type:'object',properties:{}}}));
     const c=body.tool_choice;
-    if(c==='required')p.tool_choice={type:'any'};
-    else if(c?.type==='function')p.tool_choice={type:'tool',name:c.function.name};
-    else p.tool_choice={type:'auto'};
+    p.tool_choice={type:'auto'};
+    // Forced tool use is a 400 on Claude Sonnet 5.5: ask for the call instead.
+    if(c==='required')sys.push('Answer by calling one of the provided tools.');
+    else if(c?.type==='function')sys.push(`Answer by calling the ${c.function.name} tool.`);
   }
+  if(sys.length)p.system=sys.join('\n');
   return p;
 }
 export function buildRequest(vendor,hop,body,env){

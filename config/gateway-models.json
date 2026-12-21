@@ -43,6 +43,7 @@
         "model": "claude-haiku-5-5",
         "price_in": 0.1,
         "price_out": 0.5,
+        "thinking": "disabled",
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -60,6 +61,7 @@
         "model": "claude-sonnet-5-5",
         "price_in": 2,
         "price_out": 10,
+        "thinking": "between_tools",
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -87,6 +89,7 @@
         "model": "claude-sonnet-5-5",
         "price_in": 2,
         "price_out": 10,
+        "thinking": "between_tools",
         "capabilities": ["text", "vision", "json", "tools"]
       },
       "fallback": {
