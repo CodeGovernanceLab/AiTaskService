@@ -1,0 +1,53 @@
+name: Check gateway models
+
+# Weekly comparison of config/gateway-models.json with the public catalog. Keeps one
+# open issue up to date and closes it when nothing is left. The job fails only when a
+# hop must change (price, deprecated or missing model) or the check cannot run.
+on:
+  schedule:
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: check-gateway-models
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Compare and update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "chore(gateway): review the model table"
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/report.md"
+          code=0
+          node scripts/check-gateway-models.mjs --report "$report" | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
+          [ "$code" -le 1 ] || exit "$code"
+          number=$(gh issue list --state open --author "app/github-actions" --limit 100 --json number,title \
+            --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -s "$report" ]; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$report"
+            else
+              gh issue create --title "$TITLE" --body-file "$report"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "The model table matches the catalog again."
+          fi
+          exit "$code"
