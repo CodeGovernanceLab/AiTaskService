@@ -51,8 +51,8 @@
       "primary": {
         "vendor": "gemini",
         "model": "gemini-3.8-flash",
-        "price_in": 0.75,
-        "price_out": 3.75,
+        "price_in": 1.5,
+        "price_out": 7.5,
         "capabilities": ["text", "vision", "json", "tools"]
       },
       "fallback": {
@@ -92,8 +92,8 @@
       "fallback": {
         "vendor": "gemini",
         "model": "gemini-3.8-flash",
-        "price_in": 0.75,
-        "price_out": 3.75,
+        "price_in": 1.5,
+        "price_out": 7.5,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -119,8 +119,8 @@
       "fallback": {
         "vendor": "gemini",
         "model": "gemini-3.8-flash",
-        "price_in": 0.75,
-        "price_out": 3.75,
+        "price_in": 1.5,
+        "price_out": 7.5,
         "capabilities": ["text", "vision", "json", "tools", "stream"]
       }
     }
