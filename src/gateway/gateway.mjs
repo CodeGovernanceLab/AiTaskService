@@ -107,7 +107,7 @@ async function attempt({id,hop,body,env,ledger,reserved,fields},{ledgerFor,model
     if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
     const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
     log({...fields,status:e.status??0,error_type});
-    return {error_type};
+    return {error_type,kind,status:e.status??0};
   }
   const known=out.tokens_in!==null&&out.tokens_out!==null;
   const actual=known?micro(out.tokens_in,out.tokens_out,hop):null;
@@ -128,7 +128,7 @@ async function attemptStream({id,hop,body,env,ledger,reserved,fields,started},{l
     if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
     const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
     log({...fields,status:e.status??0,error_type});
-    return {error_type};
+    return {error_type,kind,status:e.status??0};
   }
   const reader=streamRes.body.getReader();
   const decoder=new TextDecoder();
@@ -202,27 +202,39 @@ async function chat(request,env,{entry,scope},deps){
     }
   }
   const effectiveRoute=models.scenarios[effectiveScenario];
+  // A vendor that just refused our credential or quota is skipped for the cooldown, unless it is the only one left.
+  const hops=hopsOf(effectiveRoute),down=await ledgerFor(UPSTREAM_STATE).upstream({now:now()});
+  const anyUp=hops.some(h=>!down[h.vendor]),attempts=[];
   let rateLimitedOnly=true;
-  for(const [i,hop] of hopsOf(effectiveRoute).entries()){
+  const failed=({error_type,kind,status},hop)=>{
+    if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
+    attempts.push({vendor:hop.vendor,model:hop.model,kind,status});
+  };
+  for(const [i,hop] of hops.entries()){
+    if(anyUp&&down[hop.vendor]){
+      attempts.push({vendor:hop.vendor,model:hop.model,kind:'cooldown',status:down[hop.vendor].status});
+      continue;
+    }
     const id=`${rid}:${i}`,reserved=micro(inTokens,body.max_tokens,hop);
     const r=await ledger.reserve({id,scenario:effectiveScenario,cost:reserved,...caps(entry.limits),now:now()});
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
     const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0};
     if(body.stream){
-      const {response,error_type}=await attemptStream({id,hop,body,env,ledger,reserved,fields,started},deps);
-      if(response)return response;
-      if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
+      const result=await attemptStream({id,hop,body,env,ledger,reserved,fields,started},deps);
+      if(result.response)return result.response;
+      failed(result,hop);
       continue;
     }
-    const {out,cost,error_type}=await attempt({id,hop,body,env,ledger,reserved,fields},deps);
+    const result=await attempt({id,hop,body,env,ledger,reserved,fields},deps),{out,cost}=result;
     if(out){
       log({...fields,tokens_in:out.tokens_in,tokens_out:out.tokens_out,cost_usd:cost/1e6,status:200,latency_ms:now()-started});
       const gwMeta={vendor:hop.vendor,model:hop.model,fallback:i>0,...(downgradedFrom?{downgraded_from:downgradedFrom}:{})};
       return reply(200,{...out.response,model:effectiveScenario,gateway:gwMeta});
     }
-    if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
+    failed(result,hop);
   }
-  return rateLimitedOnly?fail(503,'upstream_rate_limited'):fail(502,'upstream_unavailable');
+  // Status codes only: an upstream message can echo the prompt.
+  return rateLimitedOnly?fail(503,'upstream_rate_limited',{attempts}):fail(502,'upstream_unavailable',{attempts});
 }
 
 export function createGateway(options){
