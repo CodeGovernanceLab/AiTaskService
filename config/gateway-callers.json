@@ -62,7 +62,7 @@
       ],
       "limits": {
         "daily_requests": 300,
-        "monthly_cost_usd": 5,
+        "monthly_cost_usd": 20,
         "max_tokens": 4096
       }
     },
