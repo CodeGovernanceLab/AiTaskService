@@ -37,8 +37,26 @@ const REASONS=[
   ['max_tokens',/max_(?:completion_|output_)?tokens|context (?:length|window)/i],
   ['tools',/tool|function/i],
 ];
-export async function failureReason(res){
-  let text='';
-  try{text=(await res.text()).slice(0,4096);}catch{return 'unreadable';}
+// Bounded in size and time: a slow or endless error body must not delay the fallback hop.
+async function bodyPrefix(res,{maxBytes,timeoutMs}){
+  const reader=res.body.getReader(),decoder=new TextDecoder();
+  let text='',size=0,timer;
+  const expired=new Promise(done=>{timer=setTimeout(done,timeoutMs,{done:true});});
+  try{
+    while(size<maxBytes){
+      const {done,value}=await Promise.race([reader.read(),expired]);
+      if(done)break;
+      size+=value.length;text+=decoder.decode(value,{stream:true});
+    }
+  }finally{
+    clearTimeout(timer);
+    reader.cancel().catch(()=>{});
+  }
+  return text.slice(0,maxBytes);
+}
+export async function failureReason(res,limits={maxBytes:4096,timeoutMs:1000}){
+  if(!res.body)return 'other';
+  let text;
+  try{text=await bodyPrefix(res,limits);}catch{return 'unreadable';}
   return REASONS.find(([,re])=>re.test(text))?.[0]??'other';
 }
