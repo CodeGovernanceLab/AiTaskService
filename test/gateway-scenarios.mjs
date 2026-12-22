@@ -185,12 +185,13 @@ const withCodingFallback=()=>{
 test('coding_agent: an exhausted subscription is reported as rate limited and costs nothing elsewhere',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];
-  const h=harness({registryJson,fetchImpl:async()=>new Response('{"error":{"message":"usage limit reached"}}',{status:429})});
-  for(let i=0;i<2;i++){// the only vendor is still tried during its cooldown, so work resumes by itself
+  let status;
+  const h=harness({registryJson,fetchImpl:async()=>new Response('{"error":{"message":"usage limit reached"}}',{status})});
+  for(status of [429,429,402]){// the only vendor is still tried during its cooldown, so work resumes by itself
     const res=await h.gw.fetch(chatReq({model:'coding_agent',messages:toolTurn,tools:TOOLS,stream:true,max_tokens:100}),ENV,BINDING);
     assert.equal(res.status,503);
     assert.deepEqual((await res.json()).error,{type:'upstream_rate_limited',
-      attempts:[{vendor:'opencode_go',model:'glm-5.3',kind:'rate_limited',status:429,reason:'quota'}]});
+      attempts:[{vendor:'opencode_go',model:'glm-5.3',kind:'rate_limited',status,reason:'quota'}]});
   }
   assert.ok(h.calls.every(c=>c.url.includes('opencode.ai')));
   assert.equal((await h.gw.exportUsage('2026-12')).total_usd,0);

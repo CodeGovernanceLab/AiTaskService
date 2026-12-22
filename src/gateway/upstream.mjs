@@ -111,7 +111,8 @@ export function parseResponse(vendor,hop,json,format){
   return {tokens_in:u?.input_tokens??null,tokens_out:u?.output_tokens??null,
     response:{id:json.id,object:'chat.completion',model:hop.model,choices:[{index:0,message,finish_reason:finish}],usage}};
 }
-const httpError=async res=>new UpstreamError(res.status===429?'rate_limited':'http_error',res.status,null,await failureReason(res));
+// 402 is a used-up balance or subscription: like 429, it ends without a repair.
+const httpError=async res=>new UpstreamError([402,429].includes(res.status)?'rate_limited':'http_error',res.status,null,await failureReason(res));
 export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=hop.timeout_ms??60000,session}){
   const req=buildRequest(vendor,hop,body,env,session);
   let res;
