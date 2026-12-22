@@ -92,7 +92,7 @@ async function main(argv){
   const text=report(result);
   console.log(text);
   const at=argv.indexOf('--report');
-  if(at!==-1&&(result.fixes.length||result.newer.length))fs.writeFileSync(argv[at+1],text);
+  if(at!==-1&&(result.fixes.length||result.newer.length||result.others.length))fs.writeFileSync(argv[at+1],text);
   return result.fixes.length?1:0;
 }
 
