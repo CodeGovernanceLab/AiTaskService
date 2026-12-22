@@ -1,3 +1,4 @@
+import {failureReason} from '../src/gateway/compat.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -203,6 +204,22 @@ test('coding_agent: OpenCode gets a stable session and our own user agent; signa
   assert.equal(gem[0].init.headers['x-opencode-session'],undefined);
   const steps=JSON.parse(gem[0].init.body).messages.filter(m=>m.tool_calls).map(m=>m.tool_calls.map(c=>c.extra_content?.google.thought_signature));
   assert.deepEqual(steps,[['real'],['skip_thought_signature_validator',undefined]]);
+});
+
+test('failure reason: reads a bounded prefix of an error body and never waits for its end',async()=>{
+  let cancelled=0,pulls=0;
+  const open=first=>new Response(new ReadableStream({
+    start(c){if(first)c.enqueue(new TextEncoder().encode(first));},
+    pull(){pulls++;return new Promise(()=>{});},cancel(){cancelled++;}}),{status:400});
+  const limits={maxBytes:4096,timeoutMs:20};
+  assert.equal(await failureReason(open('usage limit reached'),limits),'quota');
+  assert.equal(await failureReason(open(''),limits),'other');
+  const endless=new Response(new ReadableStream({pull(c){pulls++;c.enqueue(new Uint8Array(1024).fill(120));},cancel(){cancelled++;}}),{status:500});
+  pulls=0;
+  assert.equal(await failureReason(endless,{maxBytes:4096,timeoutMs:5000}),'other');
+  assert.ok(pulls<=8,`${pulls} chunks read`);
+  assert.equal(cancelled,3);
+  assert.equal(await failureReason(new Response(null,{status:500})),'other');
 });
 
 test('stream: coding_agent streams SSE from opencode_go and settles exact usage',async()=>{
