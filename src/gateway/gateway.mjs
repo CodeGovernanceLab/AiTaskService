@@ -2,7 +2,7 @@ import {activeCaller,byBinding,loadRegistry} from './registry.mjs';
 import {effectiveScope,signToken,verifyToken} from './token.mjs';
 import {authorizeOidc,verifyGithubOidc} from './oidc.mjs';
 import {logEvent} from './log.mjs';
-import {callVendor,callVendorStream,scanSseUsage,UpstreamError} from './upstream.mjs';
+import {callVendor,callVendorStream,outputTokens,scanSseUsage,UpstreamError} from './upstream.mjs';
 import {conversationId} from './compat.mjs';
 import {estimateInput,validRequest} from './request.mjs';
 
@@ -219,7 +219,7 @@ async function chat(request,env,{entry,scope},deps){
       attempts.push({vendor:hop.vendor,model:hop.model,kind:'cooldown',status:down[hop.vendor].status});
       continue;
     }
-    const id=`${rid}:${i}`,reserved=micro(inTokens,body.max_tokens,hop);
+    const id=`${rid}:${i}`,reserved=micro(inTokens,outputTokens(body,hop),hop);
     const r=await ledger.reserve({id,scenario:effectiveScenario,cost:reserved,...caps(entry.limits),now:now()});
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
     const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0};

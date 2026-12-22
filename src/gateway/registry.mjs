@@ -10,6 +10,8 @@ function validateHop(hop,required,vendors){
   if(!['openai','anthropic'].includes(vendors[hop.vendor]?.api))bad('unknown adapter');
   if(typeof hop.model!=='string'||!hop.model||!validPrice(hop.price_in)||!validPrice(hop.price_out))bad('invalid hop');
   if(hop.thinking!==undefined&&(!['disabled','between_tools'].includes(hop.thinking)||vendors[hop.vendor].api!=='anthropic'))bad('invalid hop thinking');
+  if(hop.effort!==undefined&&!['minimal','low','medium','high'].includes(hop.effort))bad('invalid hop effort');
+  if(hop.thinking_tokens!==undefined&&!(Number.isInteger(hop.thinking_tokens)&&hop.thinking_tokens>=0&&hop.thinking_tokens<=16384))bad('invalid hop thinking_tokens');
   if(!Array.isArray(hop.capabilities)||!required.every(c=>hop.capabilities.includes(c)))bad('missing hop capability');
   if((required.includes('stream')||hop.capabilities.includes('stream'))&&vendors[hop.vendor].api!=='openai')bad('stream requires openai adapter');
 }

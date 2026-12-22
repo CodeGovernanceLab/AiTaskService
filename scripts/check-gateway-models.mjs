@@ -26,6 +26,20 @@ function successor(id,models){
     .sort((a,b)=>b[1].release_date.localeCompare(a[1].release_date))[0]?.[0]??null;
 }
 
+// A new line can replace an old one under another name (gemini-3.8-flash -> gemini-helium).
+// List the newest few at a similar price; a person or agent decides whether one fits.
+// Industry editions are not general replacements.
+const EDITION=/-healthcare$/;
+export function newcomers(id,models,limit=3){
+  const {release_date:date='',cost}=models[id];
+  const near=c=>c?.input>=cost.input/2&&c.input<=cost.input*2;
+  return Object.entries(models)
+    .filter(([other,meta])=>family(other)!==family(id)&&(meta.release_date??'')>date&&near(meta.cost)&&
+      meta.status!=='deprecated'&&meta.tool_call===true&&!HELD_BACK.has(other)&&!EDITION.test(other))
+    .sort((a,b)=>b[1].release_date.localeCompare(a[1].release_date)).slice(0,limit)
+    .map(([other,meta])=>`\`${other}\` (${meta.release_date}, ${meta.cost.input}/${meta.cost.output})`);
+}
+
 function checkHop(hop,models){
   const meta=models[hop.model];
   if(!meta)return {fix:`\`${hop.model}\` is not in the catalog`};
@@ -36,11 +50,13 @@ function checkHop(hop,models){
   const fix=!flat&&(input!==hop.price_in||output!==hop.price_out)
     ?`\`${hop.model}\` price is ${hop.price_in}/${hop.price_out} here, ${input}/${output} in the catalog`:null;
   const next=successor(hop.model,models);
-  return {fix,newer:next&&`\`${hop.model}\` -> \`${next}\` (${models[next].cost?.input}/${models[next].cost?.output})`};
+  // A subscription sells many unrelated labs, so only the same line is compared there.
+  const others=!flat&&meta.cost?.input>0?newcomers(hop.model,models):[];
+  return {fix,others:others.length?`\`${hop.model}\`: ${others.join(', ')}`:null,newer:next&&`\`${hop.model}\` -> \`${next}\` (${models[next].cost?.input}/${models[next].cost?.output})`};
 }
 
 export function compare(config,catalog){
-  const fixes=new Map(),newer=new Map();
+  const fixes=new Map(),newer=new Map(),others=new Map();
   const add=(map,text,where)=>{if(text)map.set(text,[...(map.get(text)??[]),where]);};
   for(const [scenario,route] of Object.entries(config.scenarios)){
     for(const slot of ['primary','fallback']){
@@ -51,18 +67,20 @@ export function compare(config,catalog){
       const found=checkHop(hop,models);
       add(fixes,found.fix,`${scenario}.${slot}`);
       add(newer,found.newer,`${scenario}.${slot}`);
+      add(others,found.others,`${scenario}.${slot}`);
     }
   }
-  return {fixes:[...fixes],newer:[...newer]};
+  return {fixes:[...fixes],newer:[...newer],others:[...others]};
 }
 
-export function report({fixes,newer}){
+export function report({fixes,newer,others=[]}){
   const list=rows=>rows.map(([text,where])=>`- ${text}: ${where.join(', ')}`);
   return [
     'Weekly check of `config/gateway-models.json` against models.dev.','',
     ...(fixes.length?['## Must change','',...list(fixes),'']:[]),
     ...(newer.length?['## Newer model in the same family (optional)','',...list(newer),'']:[]),
-    'Confirm prices on the vendor page: the catalog can miss promotions. Before a swap, check that the new model accepts the parameters and `thinking` value the gateway sends.','',
+    ...(others.length?['## Other newer models from the vendor at a similar price (optional)','',...list(others),'']:[]),
+    'Confirm prices on the vendor page: the catalog can miss promotions. Before a swap, check that the new model accepts the parameters and the `thinking` and `effort` values the gateway sends.','',
   ].join('\n');
 }
 

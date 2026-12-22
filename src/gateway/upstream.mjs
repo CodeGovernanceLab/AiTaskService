@@ -40,16 +40,20 @@ function anthropicMessages(body){
   }
   return {sys,messages};
 }
+// Current models think before they answer and count it as output, so a short limit alone
+// can end in an empty reply. The registry adds room for it; the caller's limit still
+// describes the answer it expects.
+export const outputTokens=(body,hop)=>body.max_tokens+(hop.thinking_tokens??0);
 function toAnthropic(body,hop){
   const {sys,messages}=anthropicMessages(body);
-  const p={model:hop.model,max_tokens:body.max_tokens,messages};
+  const p={model:hop.model,max_tokens:outputTokens(body,hop),messages};
   if(body.response_format){
     const schema=body.response_format.type==='json_object'?OBJECT_ENVELOPE:body.response_format.json_schema.schema;
-    p.output_config={format:{type:'json_schema',schema}};
+    p.output_config={...p.output_config,format:{type:'json_schema',schema}};
   }
   // Current Claude models reject non-default sampling, so temperature is never forwarded.
-  // Thinking is on by default and spends max_tokens; short-answer hops set it in the registry.
   if(hop.thinking)p.thinking={type:hop.thinking};
+  if(hop.effort)p.output_config={...p.output_config,effort:hop.effort};
   if(body.tools?.length&&body.tool_choice!=='none'){
     p.tools=body.tools.map(x=>({name:x.function.name,description:x.function.description??'',input_schema:x.function.parameters??{type:'object',properties:{}}}));
     const c=body.tool_choice;
@@ -70,8 +74,11 @@ export function buildRequest(vendor,hop,body,env,session){
   const headers={'authorization':`Bearer ${key}`,'content-type':'application/json','user-agent':USER_AGENT};
   if(vendor.session_header&&session)headers[vendor.session_header]=session;
   const maxTokensKey=new URL(vendor.base_url).hostname==='api.openai.com'?'max_completion_tokens':'max_tokens';
-  const payload={model:hop.model,[maxTokensKey]:body.max_tokens,messages:vendorMessages(vendor,body.messages)};// explicit field list: nothing else is forwarded
-  for(const k of ['temperature','tools','tool_choice','response_format'])if(body[k]!==undefined)payload[k]=body[k];
+  const payload={model:hop.model,[maxTokensKey]:outputTokens(body,hop),messages:vendorMessages(vendor,body.messages)};// explicit field list: nothing else is forwarded
+  if(hop.effort)payload.reasoning_effort=hop.effort;
+  // Reasoning models of every vendor here ignore or reject custom sampling.
+  else if(body.temperature!==undefined)payload.temperature=body.temperature;
+  for(const k of ['tools','tool_choice','response_format'])if(body[k]!==undefined)payload[k]=body[k];
   if(body.stream){payload.stream=true;payload.stream_options={include_usage:true};}
   return {url:`${vendor.base_url}/chat/completions`,headers,body:JSON.stringify(payload)};
 }

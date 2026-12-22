@@ -3,7 +3,7 @@
 Use an OpenAI-compatible client with base URL `${AI_GATEWAY_URL}/v1` and
 `POST /v1/chat/completions`. Set `model` to an authorized scenario
 (`cheap_text`, `vision`, `quality_text`, `review`, OIDC-only `flagship_audit`, or `coding_agent`).
-Use non-streaming requests unless the scenario declares `stream` capability (`coding_agent` supports OpenAI-compatible SSE streaming with automatic pre-stream fallback). Only `vision` and `quality_text` accept user
+Use non-streaming requests unless the scenario declares `stream` capability (`coding_agent` supports OpenAI-compatible SSE streaming. It has no fallback: when the subscription is used up it returns `upstream_rate_limited` until the reset). Only `vision` and `quality_text` accept user
 `image_url` parts with inline base64 PNG, JPEG, GIF or WebP data URLs.
 Use `response_format` with `json_object` or a named `json_schema` with a
 closed object schema (`additionalProperties: false` on each object).
@@ -12,7 +12,8 @@ Disable SDK retries (`max_retries=0`, Node `maxRetries: 0`). Silently skip the
 run only for `error.type == "quota_exhausted"` (429). Fail on every other error,
 including `upstream_rate_limited` (503) and `upstream_unavailable` (502).
 Upstream errors list `attempts` (`vendor`, `model`, `kind`, `status`, and a fixed `reason` word) for each hop, without vendor messages.
-Claude hops ignore `temperature`, and a forced `tool_choice` becomes an instruction to call the tool.
+`max_tokens` limits the answer you expect; the gateway adds room for model thinking, which is billed as output.
+Reasoning models ignore `temperature`, and a forced `tool_choice` becomes an instruction to call the tool.
 The gateway handles fallback. Each successful response carries `gateway: {vendor, model, fallback}` naming the hop that answered. All scenarios share the caller's limits.
 
 ## GitHub Actions

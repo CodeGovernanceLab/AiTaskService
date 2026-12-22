@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens.",
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. flagship_audit must stay on OpenAI: its callers pair it with an Anthropic review. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset.",
   "vendors": {
     "anthropic": {
       "api": "anthropic",
@@ -33,18 +33,18 @@
     "cheap_text": {
       "capabilities": ["text", "json", "tools"],
       "primary": {
-        "vendor": "gemini",
-        "model": "gemini-3.5-flash-lite",
-        "price_in": 0.3,
-        "price_out": 2.5,
-        "capabilities": ["text", "vision", "json", "tools"]
-      },
-      "fallback": {
         "vendor": "anthropic",
         "model": "claude-haiku-5-5",
         "price_in": 0.1,
         "price_out": 0.5,
         "thinking": "disabled",
+        "capabilities": ["text", "vision", "json", "tools"]
+      },
+      "fallback": {
+        "vendor": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "price_in": 0.3,
+        "price_out": 2.5,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -52,17 +52,20 @@
       "capabilities": ["text", "vision", "json"],
       "primary": {
         "vendor": "gemini",
-        "model": "gemini-3.8-flash",
+        "model": "gemini-helium",
         "price_in": 1.5,
         "price_out": 7.5,
+        "effort": "low",
+        "thinking_tokens": 2048,
         "capabilities": ["text", "vision", "json", "tools"]
       },
       "fallback": {
         "vendor": "anthropic",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "price_in": 2,
         "price_out": 10,
-        "thinking": "between_tools",
+        "effort": "low",
+        "thinking_tokens": 2048,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -70,9 +73,11 @@
       "capabilities": ["text", "vision", "json", "tools"],
       "primary": {
         "vendor": "anthropic",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "price_in": 2,
         "price_out": 10,
+        "effort": "medium",
+        "thinking_tokens": 4096,
         "capabilities": ["text", "vision", "json", "tools"]
       },
       "fallback": {
@@ -80,6 +85,8 @@
         "model": "gpt-6.2-sol",
         "price_in": 2,
         "price_out": 10,
+        "effort": "medium",
+        "thinking_tokens": 4096,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -87,17 +94,20 @@
       "capabilities": ["text", "json"],
       "primary": {
         "vendor": "anthropic",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-5-6",
         "price_in": 2,
         "price_out": 10,
-        "thinking": "between_tools",
+        "effort": "low",
+        "thinking_tokens": 2048,
         "capabilities": ["text", "vision", "json", "tools"]
       },
       "fallback": {
         "vendor": "gemini",
-        "model": "gemini-3.8-flash",
+        "model": "gemini-helium",
         "price_in": 1.5,
         "price_out": 7.5,
+        "effort": "low",
+        "thinking_tokens": 2048,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -105,9 +115,20 @@
       "capabilities": ["text", "json"],
       "primary": {
         "vendor": "openai",
-        "model": "gpt-6-luna",
-        "price_in": 0.1,
-        "price_out": 0.5,
+        "model": "gpt-6.3-astra",
+        "price_in": 8,
+        "price_out": 40,
+        "effort": "low",
+        "thinking_tokens": 4096,
+        "capabilities": ["text", "vision", "json"]
+      },
+      "fallback": {
+        "vendor": "openai",
+        "model": "gpt-6.2-sol",
+        "price_in": 2,
+        "price_out": 10,
+        "effort": "medium",
+        "thinking_tokens": 4096,
         "capabilities": ["text", "vision", "json"]
       }
     },
@@ -118,13 +139,6 @@
         "model": "glm-5.3",
         "price_in": 0,
         "price_out": 0,
-        "capabilities": ["text", "vision", "json", "tools", "stream"]
-      },
-      "fallback": {
-        "vendor": "gemini",
-        "model": "gemini-3.8-flash",
-        "price_in": 1.5,
-        "price_out": 7.5,
         "capabilities": ["text", "vision", "json", "tools", "stream"]
       }
     }

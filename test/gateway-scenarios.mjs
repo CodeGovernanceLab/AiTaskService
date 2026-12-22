@@ -26,9 +26,9 @@ test('vision: Gemini preserves parts and Anthropic fallback preserves ordered im
   const res=await h.gw.fetch(chatReq({...msg,model:'vision',messages}),ENV,BINDING);
   assert.equal(res.status,200);
   assert.equal((await res.json()).model,'vision');
-  assert.equal(sent(h).model,'gemini-3.8-flash');
+  assert.equal(sent(h).model,MODELS.scenarios.vision.primary.model);
   assert.deepEqual(sent(h).messages,messages);
-  assert.equal(sent(h,1).model,'claude-sonnet-5-5');
+  assert.equal(sent(h,1).model,MODELS.scenarios.vision.fallback.model);
   assert.deepEqual(sent(h,1).messages,parts(textPart('a'),
     {type:'image',source:{type:'base64',media_type:'image/png',data:'aGVsbG8='}},textPart('b'),
     {type:'image',source:{type:'base64',media_type:'image/jpeg',data:'YQ=='}}));
@@ -79,12 +79,14 @@ test('json: forward both formats to Gemini and OpenAI and translate for Anthropi
   for(const response_format of [schemaFormat,{type:'json_object'}]){
     const body={...msg,response_format};
     const h=harness({fetchImpl:async url=>url.includes('anthropic')?new Response('',{status:500}):ok()});
-    await h.gw.fetch(chatReq(body),ENV,BINDING);
-    await h.gw.fetch(chatReq({...body,model:'quality_text'}),ENV,BINDING);
-    assert.deepEqual(sent(h).response_format,response_format);
-    assert.equal(sent(h,2).model,'gpt-6.2-sol');
-    assert.deepEqual(sent(h,2).response_format,response_format);
-    const format=sent(h,1).output_config.format;
+    await h.gw.fetch(chatReq({...body,model:'quality_text'}),ENV,BINDING);// Anthropic, then OpenAI
+    await h.gw.fetch(chatReq(body),ENV,BINDING);// Anthropic, then Gemini
+    assert.deepEqual(h.calls.map(c=>new URL(c.url).hostname.split('.').at(-2)),['anthropic','openai','anthropic','googleapis']);
+    assert.deepEqual(sent(h,1).response_format,response_format);
+    assert.deepEqual(sent(h,3).response_format,response_format);
+    // The schema and the effort share output_config; neither may drop the other.
+    const {format,effort}=sent(h).output_config;
+    assert.equal(effort,MODELS.scenarios.quality_text.primary.effort);
     assert.equal(format.type,'json_schema');
     if(response_format===schemaFormat)assert.deepEqual(format.schema,schemaFormat.json_schema.schema);
     else assert.deepEqual(format.schema.required,['json']);
@@ -158,9 +160,10 @@ test('usage: two scenarios share one caller cap and settle into separate rows',a
   const h=harness({registryJson,fetchImpl:async url=>url.includes('anthropic')?anthropicText('x'):ok()});
   for(const model of ['cheap_text','quality_text'])assert.equal((await h.gw.fetch(chatReq({...msg,model}),ENV,BINDING)).status,200);
   assert.equal((await h.gw.fetch(chatReq(msg),ENV,BINDING)).status,429);
-  const u=await h.gw.exportUsage('2026-12');
-  assert.deepEqual(u.callers[0].scenarios,{cheap_text:{requests:1,cost_usd:16/1e6},quality_text:{requests:1,cost_usd:44/1e6}});
-  assert.equal(u.total_usd,60/1e6);
+  const u=await h.gw.exportUsage('2026-12'),hop=MODELS.scenarios.cheap_text.primary;
+  const cheap=Math.ceil(7*hop.price_in+3*hop.price_out);
+  assert.deepEqual(u.callers[0].scenarios,{cheap_text:{requests:1,cost_usd:cheap/1e6},quality_text:{requests:1,cost_usd:44/1e6}});
+  assert.equal(u.total_usd,(cheap+44)/1e6);
 });
 
 test('response: names the vendor and model that answered, including after fallback',async()=>{
@@ -170,6 +173,27 @@ test('response: names the vendor and model that answered, including after fallba
   // AgentOps accepts a second review only with these headers.
   for(const [name,value] of Object.entries(r.gateway))assert.equal(res.headers.get(`x-gateway-${name}`),String(value));
   assert.deepEqual(r.gateway,{vendor:MODELS.scenarios.quality_text.fallback.vendor,model:MODELS.scenarios.quality_text.fallback.model,fallback:true});
+});
+
+// Production has no second coding hop; the streaming fallback path is still supported.
+const withCodingFallback=()=>{
+  const models=clone(MODELS);
+  models.scenarios.coding_agent.fallback={vendor:'gemini',model:'gemini-helium',price_in:1.5,price_out:7.5,capabilities:['text','json','tools','stream']};
+  return models;
+};
+
+test('coding_agent: an exhausted subscription is reported as rate limited and costs nothing elsewhere',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['coding_agent'];
+  const h=harness({registryJson,fetchImpl:async()=>new Response('{"error":{"message":"usage limit reached"}}',{status:429})});
+  for(let i=0;i<2;i++){// the only vendor is still tried during its cooldown, so work resumes by itself
+    const res=await h.gw.fetch(chatReq({model:'coding_agent',messages:toolTurn,tools:TOOLS,stream:true,max_tokens:100}),ENV,BINDING);
+    assert.equal(res.status,503);
+    assert.deepEqual((await res.json()).error,{type:'upstream_rate_limited',
+      attempts:[{vendor:'opencode_go',model:'glm-5.3',kind:'rate_limited',status:429,reason:'quota'}]});
+  }
+  assert.ok(h.calls.every(c=>c.url.includes('opencode.ai')));
+  assert.equal((await h.gw.exportUsage('2026-12')).total_usd,0);
 });
 
 function sseResponse(chunks){
@@ -182,7 +206,7 @@ function sseResponse(chunks){
 test('coding_agent: OpenCode gets a stable session and our own user agent; signatures reach only Gemini',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];
-  const h=harness({registryJson,fetchImpl:async url=>url.includes('opencode.ai')
+  const h=harness({registryJson,models:withCodingFallback(),fetchImpl:async url=>url.includes('opencode.ai')
     ?new Response('{"error":{"type":"MissingSessionID","message":"SECRET PROMPT"}}',{status:400})
     :new Response('{"error":{"message":"Function call is missing a thought_signature. SECRET PROMPT"}}',{status:400})});
   const call={id:'c1',type:'function',function:{name:'f',arguments:'{}'}};
@@ -247,7 +271,7 @@ test('stream: coding_agent streams SSE from opencode_go and settles exact usage'
 test('stream: coding_agent fails over to gemini SSE when opencode_go returns 402/429 and settles real cost',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];
-  const h=harness({registryJson,fetchImpl:async url=>url.includes('opencode.ai')
+  const h=harness({registryJson,models:withCodingFallback(),fetchImpl:async url=>url.includes('opencode.ai')
     ?new Response('quota paused',{status:402})
     :sseResponse(['data: {"id":"g1","choices":[{"index":0,"delta":{"content":"ok"}}]}\n\n',
       'data: {"id":"g1","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}\n\n','data: [DONE]\n\n'])});
@@ -258,7 +282,7 @@ test('stream: coding_agent fails over to gemini SSE when opencode_go returns 402
   const text=await res.text();
   assert.ok(text.includes('"content":"ok"'));
   const u=await h.gw.exportUsage('2026-12');
-  const {price_in,price_out}=MODELS.scenarios.coding_agent.fallback;
+  const {price_in,price_out}=withCodingFallback().scenarios.coding_agent.fallback;
   assert.deepEqual(u.callers[0].scenarios.coding_agent,{requests:2,cost_usd:(100*price_in+20*price_out)/1e6});
   const down=await h.ledgerFor(UPSTREAM_STATE).upstream({now:T0});
   assert.ok(down.opencode_go);
@@ -275,7 +299,7 @@ test('stream: non-streaming scenarios reject stream:true before any reservation'
 test('stream: cancelled mid-stream retains conservative reserved cost',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];
-  const h=harness({registryJson,fetchImpl:async url=>url.includes('opencode.ai')
+  const h=harness({registryJson,models:withCodingFallback(),fetchImpl:async url=>url.includes('opencode.ai')
     ?new Response('paused',{status:429})
     :new Response(new ReadableStream({
       start(c){c.enqueue(new TextEncoder().encode('data: {"id":"g1","choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n'));}
@@ -288,4 +312,12 @@ test('stream: cancelled mid-stream retains conservative reserved cost',async()=>
   await reader.cancel();
   const u=await h.gw.exportUsage('2026-12');
   assert.ok(u.callers[0].scenarios.coding_agent.cost_usd>0);
+});
+
+test('effort: OpenAI-compatible hops get reasoning_effort and thinking room, and no temperature',async()=>{
+  const registryJson=registryWith();registryJson.callers[0].scenarios=['vision'];
+  const h=harness({registryJson,fetchImpl:async()=>ok()});
+  await h.gw.fetch(chatReq({...msg,model:'vision',max_tokens:20,temperature:0}),ENV,BINDING);
+  const hop=MODELS.scenarios.vision.primary,body=sent(h);
+  assert.deepEqual([body.reasoning_effort,body.max_tokens,body.temperature],[hop.effort,20+hop.thinking_tokens,undefined]);
 });
