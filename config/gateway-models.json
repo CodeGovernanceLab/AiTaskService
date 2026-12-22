@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. flagship_audit (OpenAI), audit_claude and audit_gemini are three independent votes: the strongest model of each vendor and no fallback, so one vendor never votes for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. brief may send text to DeepSeek: use it for public repositories only.",
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. flagship_audit (OpenAI), audit_claude and audit_gemini are the three votes of the quant monthly report audit: the strongest model of each vendor and no fallback, so one vendor never votes for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. brief writes the plain-language notes on approval cards and may send private diffs to DeepSeek (Owner decision, 2026-12-22).",
   "vendors": {
     "anthropic": {
       "api": "anthropic",
