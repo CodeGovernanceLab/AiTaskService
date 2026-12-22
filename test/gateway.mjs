@@ -184,8 +184,8 @@ test('gateway: upstream errors are not quota errors; usage-unknown timeout charg
   const failed=await h3.gw.fetch(chatReq(msg),ENV,BINDING);
   // Per-hop status codes only; the vendor body never reaches the caller.
   assert.deepEqual(await failed.json(),{error:{type:'upstream_unavailable',attempts:[
-    {vendor:'gemini',model:'gemini-3.5-flash-lite',kind:'http_error',status:500},
-    {vendor:'anthropic',model:'claude-haiku-5-5',kind:'http_error',status:500}]}});
+    {vendor:'gemini',model:'gemini-3.5-flash-lite',kind:'http_error',status:500,reason:'other'},
+    {vendor:'anthropic',model:'claude-haiku-5-5',kind:'http_error',status:500,reason:'other'}]}});
   assert.equal((await h3.ledgerFor('qsl-telegram-assistant').remaining({dailyCap:200,monthlyCapMicro:3e6,now:T0})).monthly_micro,3e6);
 });
 test('gateway: anthropic request/response translation and settle on actual usage',async()=>{
@@ -263,7 +263,7 @@ test('log: whitelist drops unknown and auth fields on every path',async()=>{
   const all=h.logs.join('\n');
   assert.ok(h.logs.length>=4);
   for(const secret of [jwt,'PROMPTTEXT','SECRETBODY','sometoken',ENV.ANTHROPIC_API_KEY,ENV.GEMINI_API_KEY,KEYS.k1])assert.ok(!all.includes(secret),secret);
-  for(const l of h.logs)for(const k of Object.keys(JSON.parse(l)))assert.ok(['ts','event','caller','scenario','scenarios','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','latency_ms','fallback','request_id','month'].includes(k));
+  for(const l of h.logs)for(const k of Object.keys(JSON.parse(l)))assert.ok(['ts','event','caller','scenario','scenarios','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','reason','latency_ms','fallback','request_id','month'].includes(k));
 });
 
 test('usage export: per-caller monthly record from the ledger',async()=>{
@@ -320,7 +320,10 @@ test('contract: cheap_text primary is OpenAI-compatible and passes tools and too
   assert.equal(res.status,200);assert.equal(j.choices[0].message.tool_calls[0].id,'c2');
   assert.ok(h.calls[0].url.startsWith('https://generativelanguage.googleapis.com/'));
   assert.equal(sent.model,'gemini-3.5-flash-lite');
-  assert.deepEqual(sent.tools,TOOLS);assert.deepEqual(sent.messages,toolTurn);
+  assert.deepEqual(sent.tools,TOOLS);
+  // Gemini needs a signature on replayed calls; everything else passes through unchanged.
+  assert.deepEqual(sent.messages[2].tool_calls[0].extra_content,{google:{thought_signature:'skip_thought_signature_validator'}});
+  delete sent.messages[2].tool_calls[0].extra_content;assert.deepEqual(sent.messages,toolTurn);
   assert.equal(sent.logit_bias,undefined);// unlisted fields are not forwarded
 });
 test('contract: same call works with a gateway token; malformed tool shapes are rejected before any spend',async()=>{

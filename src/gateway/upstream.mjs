@@ -1,6 +1,7 @@
+import {USER_AGENT,failureReason,vendorMessages} from './compat.mjs';
 import {imageSource} from './request.mjs';
 
-export class UpstreamError extends Error{constructor(kind,status,usage=null){super(kind);this.kind=kind;this.status=status;this.usage=usage;}}
+export class UpstreamError extends Error{constructor(kind,status,usage=null,reason=''){super(kind);this.kind=kind;this.status=status;this.usage=usage;this.reason=reason;}}
 const textOf=c=>Array.isArray(c)?c.map(x=>x.text).join('\n'):c??'';
 
 function userBlocks(content){
@@ -60,15 +61,16 @@ function toAnthropic(body,hop){
   if(sys.length)p.system=sys.join('\n');
   return p;
 }
-export function buildRequest(vendor,hop,body,env){
+export function buildRequest(vendor,hop,body,env,session){
   const key=env[vendor.key_env];if(!key)throw new UpstreamError('not_configured',0);
   if(vendor.api==='anthropic'){
     if(body.stream)throw new UpstreamError('http_error',400);
-    return {url:`${vendor.base_url}/messages`,headers:{'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'},body:JSON.stringify(toAnthropic(body,hop))};
+    return {url:`${vendor.base_url}/messages`,headers:{'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json','user-agent':USER_AGENT},body:JSON.stringify(toAnthropic(body,hop))};
   }
-  const headers={'authorization':`Bearer ${key}`,'content-type':'application/json'};
+  const headers={'authorization':`Bearer ${key}`,'content-type':'application/json','user-agent':USER_AGENT};
+  if(vendor.session_header&&session)headers[vendor.session_header]=session;
   const maxTokensKey=new URL(vendor.base_url).hostname==='api.openai.com'?'max_completion_tokens':'max_tokens';
-  const payload={model:hop.model,[maxTokensKey]:body.max_tokens,messages:body.messages};// explicit field list: nothing else is forwarded
+  const payload={model:hop.model,[maxTokensKey]:body.max_tokens,messages:vendorMessages(vendor,body.messages)};// explicit field list: nothing else is forwarded
   for(const k of ['temperature','tools','tool_choice','response_format'])if(body[k]!==undefined)payload[k]=body[k];
   if(body.stream){payload.stream=true;payload.stream_options={include_usage:true};}
   return {url:`${vendor.base_url}/chat/completions`,headers,body:JSON.stringify(payload)};
@@ -101,12 +103,13 @@ export function parseResponse(vendor,hop,json,format){
   return {tokens_in:u?.input_tokens??null,tokens_out:u?.output_tokens??null,
     response:{id:json.id,object:'chat.completion',model:hop.model,choices:[{index:0,message,finish_reason:finish}],usage}};
 }
-export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=60000}){
-  const req=buildRequest(vendor,hop,body,env);
+const httpError=async res=>new UpstreamError(res.status===429?'rate_limited':'http_error',res.status,null,await failureReason(res));
+export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=60000,session}){
+  const req=buildRequest(vendor,hop,body,env,session);
   let res;
   try{res=await fetchImpl(req.url,{method:'POST',headers:req.headers,body:req.body,redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});}
   catch{throw new UpstreamError('unknown_usage',0);}
-  if(!res.ok)throw new UpstreamError(res.status===429?'rate_limited':'http_error',res.status);
+  if(!res.ok)throw await httpError(res);
   let json;
   try{json=await res.json();}catch{throw new UpstreamError('unknown_usage',res.status);}
   const usage=knownUsage(vendor,json);
@@ -115,15 +118,12 @@ export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=
     return parseResponse(vendor,hop,json,body.response_format);
   }catch{throw new UpstreamError('unknown_usage',res.status,usage);}
 }
-export async function callVendorStream(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=120000}){
-  const req=buildRequest(vendor,hop,{...body,stream:true},env);
+export async function callVendorStream(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=120000,session}){
+  const req=buildRequest(vendor,hop,{...body,stream:true},env,session);
   let res;
   try{res=await fetchImpl(req.url,{method:'POST',headers:req.headers,body:req.body,redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});}
   catch{throw new UpstreamError('unknown_usage',0);}
-  if(!res.ok){
-    try{await res.body?.cancel();}catch{}
-    throw new UpstreamError(res.status===429?'rate_limited':'http_error',res.status);
-  }
+  if(!res.ok)throw await httpError(res);
   if(!res.body)throw new UpstreamError('unknown_usage',res.status);
   return {body:res.body,contentType:res.headers.get('content-type')||'text/event-stream; charset=utf-8'};
 }

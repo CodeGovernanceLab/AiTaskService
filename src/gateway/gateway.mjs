@@ -3,6 +3,7 @@ import {effectiveScope,signToken,verifyToken} from './token.mjs';
 import {authorizeOidc,verifyGithubOidc} from './oidc.mjs';
 import {logEvent} from './log.mjs';
 import {callVendor,callVendorStream,scanSseUsage,UpstreamError} from './upstream.mjs';
+import {conversationId} from './compat.mjs';
 import {estimateInput,validRequest} from './request.mjs';
 
 const JSON_HEADERS={'content-type':'application/json'};
@@ -97,19 +98,20 @@ async function quota({entry,scope},{models,ledgerFor,now,log}){
   });
 }
 
-async function attempt({id,hop,body,env,ledger,reserved,fields},{ledgerFor,models,fetchImpl,log,now}){
+async function attempt({id,hop,body,env,ledger,reserved,fields,session},{ledgerFor,models,fetchImpl,log,now}){
   const upstream=ledgerFor(UPSTREAM_STATE);
   let out;
   try{
-    out=await callVendor(models.vendors[hop.vendor],hop,body,env,{fetchImpl});
+    out=await callVendor(models.vendors[hop.vendor],hop,body,env,{fetchImpl,session});
   }catch(e){
     const kind=e instanceof UpstreamError?e.kind:'unknown_usage';
     const actual=e?.usage?micro(e.usage.tokens_in,e.usage.tokens_out,hop):kind==='unknown_usage'?null:0;
     await ledger.settle({id,actual,now:now()});
     if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
     const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
-    log({...fields,status:e.status??0,error_type});
-    return {error_type,kind,status:e.status??0};
+    const reason=e.reason||undefined;
+    log({...fields,status:e.status??0,error_type,reason});
+    return {error_type,kind,status:e.status??0,reason};
   }
   const known=out.tokens_in!==null&&out.tokens_out!==null;
   const actual=known?micro(out.tokens_in,out.tokens_out,hop):null;
@@ -118,19 +120,20 @@ async function attempt({id,hop,body,env,ledger,reserved,fields},{ledgerFor,model
   return {out,cost:actual??reserved};
 }
 
-async function attemptStream({id,hop,body,env,ledger,reserved,fields,started},{ledgerFor,models,fetchImpl,log,now}){
+async function attemptStream({id,hop,body,env,ledger,reserved,fields,started,session},{ledgerFor,models,fetchImpl,log,now}){
   const upstream=ledgerFor(UPSTREAM_STATE);
   let streamRes;
   try{
-    streamRes=await callVendorStream(models.vendors[hop.vendor],hop,body,env,{fetchImpl});
+    streamRes=await callVendorStream(models.vendors[hop.vendor],hop,body,env,{fetchImpl,session});
   }catch(e){
     const kind=e instanceof UpstreamError?e.kind:'unknown_usage';
     const actual=kind==='unknown_usage'?null:0;
     await ledger.settle({id,actual,now:now()});
     if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
     const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
-    log({...fields,status:e.status??0,error_type});
-    return {error_type,kind,status:e.status??0};
+    const reason=e.reason||undefined;
+    log({...fields,status:e.status??0,error_type,reason});
+    return {error_type,kind,status:e.status??0,reason};
   }
   const reader=streamRes.body.getReader();
   const decoder=new TextDecoder();
@@ -204,11 +207,12 @@ async function chat(request,env,{entry,scope},deps){
   const effectiveRoute=models.scenarios[effectiveScenario];
   // A vendor that just refused our credential or quota is skipped for the cooldown, unless it is the only one left.
   const hops=hopsOf(effectiveRoute),down=await ledgerFor(UPSTREAM_STATE).upstream({now:now()});
+  const session=await conversationId(JSON.parse(env.GATEWAY_SIGNING_KEYS)[env.GATEWAY_ACTIVE_KID],entry.id,body.messages);
   const anyUp=hops.some(h=>!down[h.vendor]),attempts=[];
   let rateLimitedOnly=true;
-  const failed=({error_type,kind,status},hop)=>{
+  const failed=({error_type,kind,status,reason},hop)=>{
     if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
-    attempts.push({vendor:hop.vendor,model:hop.model,kind,status});
+    attempts.push({vendor:hop.vendor,model:hop.model,kind,status,...(reason?{reason}:{})});
   };
   for(const [i,hop] of hops.entries()){
     if(anyUp&&down[hop.vendor]){
@@ -220,12 +224,12 @@ async function chat(request,env,{entry,scope},deps){
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
     const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0};
     if(body.stream){
-      const result=await attemptStream({id,hop,body,env,ledger,reserved,fields,started},deps);
+      const result=await attemptStream({id,hop,body,env,ledger,reserved,fields,started,session},deps);
       if(result.response)return result.response;
       failed(result,hop);
       continue;
     }
-    const result=await attempt({id,hop,body,env,ledger,reserved,fields},deps),{out,cost}=result;
+    const result=await attempt({id,hop,body,env,ledger,reserved,fields,session},deps),{out,cost}=result;
     if(out){
       log({...fields,tokens_in:out.tokens_in,tokens_out:out.tokens_out,cost_usd:cost/1e6,status:200,latency_ms:now()-started});
       const gwMeta={vendor:hop.vendor,model:hop.model,fallback:i>0,...(downgradedFrom?{downgraded_from:downgradedFrom}:{})};

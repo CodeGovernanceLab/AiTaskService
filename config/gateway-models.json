@@ -20,7 +20,8 @@
     "opencode_go": {
       "api": "openai",
       "base_url": "https://opencode.ai/inference/go/openai/v1",
-      "key_env": "OPENCODE_API_KEY"
+      "key_env": "OPENCODE_API_KEY",
+      "session_header": "x-opencode-session"
     },
     "deepseek": {
       "api": "openai",

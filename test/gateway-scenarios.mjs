@@ -178,6 +178,33 @@ function sseResponse(chunks){
   }),{status:200,headers:{'content-type':'text/event-stream'}});
 }
 
+test('coding_agent: OpenCode gets a stable session and our own user agent; signatures reach only Gemini',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['coding_agent'];
+  const h=harness({registryJson,fetchImpl:async url=>url.includes('opencode.ai')
+    ?new Response('{"error":{"type":"MissingSessionID","message":"SECRET PROMPT"}}',{status:400})
+    :new Response('{"error":{"message":"Function call is missing a thought_signature. SECRET PROMPT"}}',{status:400})});
+  const call={id:'c1',type:'function',function:{name:'f',arguments:'{}'}};
+  const signed={...call,id:'c0',extra_content:{google:{thought_signature:'real'}}};
+  const talk=(first,n)=>[{role:'user',content:first},{role:'assistant',content:null,tool_calls:[signed]},{role:'tool',tool_call_id:'c0',content:'x'},
+    ...Array.from({length:n},()=>[{role:'assistant',content:null,tool_calls:[call,{...call,id:'c2'}]},{role:'tool',tool_call_id:'c1',content:'x'},{role:'tool',tool_call_id:'c2',content:'x'}]).flat()];
+  const ask=messages=>h.gw.fetch(chatReq({model:'coding_agent',messages,tools:TOOLS,stream:true,max_tokens:64}),ENV,BINDING);
+  const res=await ask(talk('fix PR 1',1));
+  const body=await res.json();
+  assert.deepEqual(body.error.attempts.map(a=>[a.vendor,a.status,a.reason]),[['opencode_go',400,'session'],['gemini',400,'signature']]);
+  assert.ok(![JSON.stringify(body),...h.logs].join().includes('SECRET'));
+  await ask(talk('fix PR 1',2));await ask(talk('fix PR 2',1));
+  const go=h.calls.filter(c=>c.url.includes('opencode.ai')),gem=h.calls.filter(c=>!c.url.includes('opencode.ai'));
+  const ids=go.map(c=>c.init.headers['x-opencode-session']);
+  assert.match(ids[0],/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  assert.equal(ids[0],ids[1]);assert.notEqual(ids[0],ids[2]);
+  assert.match(go[0].init.headers['user-agent'],/^cgl-ai-gateway\//);
+  assert.ok(!go[0].init.body.includes('extra_content'));
+  assert.equal(gem[0].init.headers['x-opencode-session'],undefined);
+  const steps=JSON.parse(gem[0].init.body).messages.filter(m=>m.tool_calls).map(m=>m.tool_calls.map(c=>c.extra_content?.google.thought_signature));
+  assert.deepEqual(steps,[['real'],['skip_thought_signature_validator',undefined]]);
+});
+
 test('stream: coding_agent streams SSE from opencode_go and settles exact usage',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];
