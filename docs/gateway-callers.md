@@ -2,7 +2,7 @@
 
 Use an OpenAI-compatible client with base URL `${AI_GATEWAY_URL}/v1` and
 `POST /v1/chat/completions`. Set `model` to an authorized scenario
-(see the table below). `flagship_audit`, `audit_claude` and `audit_gemini` need a GitHub OIDC caller.
+(see the table below). `flagship_audit`, `flagship_second` and `flagship_third` need a GitHub OIDC caller.
 Use non-streaming requests unless the scenario declares `stream` capability (`coding_agent` supports OpenAI-compatible SSE streaming. It has no fallback: when the subscription is used up it returns `upstream_rate_limited` until the reset). Only `vision` and `quality_text` accept user
 `image_url` parts with inline base64 PNG, JPEG, GIF or WebP data URLs.
 Use `response_format` with `json_object` or a named `json_schema` with a
@@ -18,17 +18,18 @@ The gateway handles fallback. Each successful response carries `gateway: {vendor
 
 ## Choosing a scenario
 
-The caller names the task; `config/gateway-models.json` maps it to a model. There is no automatic model choice.
+A scenario describes a kind of work, not an application, so several callers can share one.
+`config/gateway-models.json` maps it to a model. The gateway does not choose a model per request.
 
-| Scenario | Use |
+| Scenario | Use it for |
 |---|---|
-| `cheap_text` | short, frequent text work |
-| `brief` | plain-language notes on approval cards, written by DeepSeek |
-| `vision` | reading images |
+| `cheap_text` | short, frequent text work where cost matters most |
+| `summary` | short plain-language summaries and translations |
 | `quality_text` | writing and reasoning that people read |
-| `review` | second opinion on a pull request, next to the Codex review |
-| `flagship_audit`, `audit_claude`, `audit_gemini` | the quant monthly report audit: one vote each from the strongest OpenAI, Claude and Gemini model |
-| `coding_agent` | code repair by an agent |
+| `vision` | reading images |
+| `review` | a second opinion from a vendor other than OpenAI |
+| `coding_agent` | multi-step code work by an agent, with streaming |
+| `flagship_audit`, `flagship_second`, `flagship_third` | rare, important judgements. Ask one, two or all three for a single, dual or triple opinion; each is the best model of a different vendor |
 
 ## GitHub Actions
 

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. flagship_audit (OpenAI), audit_claude and audit_gemini are the three votes of the quant monthly report audit: the strongest model of each vendor and no fallback, so one vendor never votes for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. brief writes the plain-language notes on approval cards and may send private diffs to DeepSeek (Owner decision, 2026-12-22).",
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. Scenario names describe the kind of work, not an application. flagship_audit, flagship_second and flagship_third are three independent opinions: the best model of three vendors and no fallback, so one vendor never answers for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. summary writes short plain-language notes and translations; it may send private text to DeepSeek (Owner decision, 2026-12-22).",
   "vendors": {
     "anthropic": {
       "api": "anthropic",
@@ -48,7 +48,7 @@
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
-    "brief": {
+    "summary": {
       "capabilities": ["text"],
       "primary": {
         "vendor": "deepseek",
@@ -146,26 +146,26 @@
         "capabilities": ["text", "vision", "json"]
       }
     },
-    "audit_claude": {
+    "flagship_second": {
       "capabilities": ["text", "json"],
       "primary": {
         "vendor": "anthropic",
-        "model": "claude-fable-5-2",
-        "price_in": 8,
-        "price_out": 40,
+        "model": "claude-opus-5-6",
+        "price_in": 4,
+        "price_out": 20,
         "effort": "medium",
         "thinking_tokens": 8192,
         "timeout_ms": 85000,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
-    "audit_gemini": {
+    "flagship_third": {
       "capabilities": ["text", "json"],
       "primary": {
         "vendor": "gemini",
-        "model": "gemini-4-carbon",
-        "price_in": 4,
-        "price_out": 20,
+        "model": "gemini-4-neon",
+        "price_in": 3,
+        "price_out": 15,
         "effort": "medium",
         "thinking_tokens": 8192,
         "timeout_ms": 85000,

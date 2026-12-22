@@ -3,7 +3,7 @@ import {outputValid} from '../validation.mjs';
 export class RegistryError extends Error{constructor(m){super(m);this.name='RegistryError';}}
 const bad=m=>{throw new RegistryError(m);};
 const capabilities=['text','vision','json','tools','stream'];
-const AUDITS=['flagship_audit','audit_claude','audit_gemini'];// the most expensive models
+const AUDITS=['flagship_audit','flagship_second','flagship_third'];// the most expensive models
 const validPrice=p=>Number.isFinite(p)&&p>=0;
 
 function validateHop(hop,required,vendors){
