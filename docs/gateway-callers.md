@@ -23,11 +23,11 @@ The caller names the task; `config/gateway-models.json` maps it to a model. Ther
 | Scenario | Use |
 |---|---|
 | `cheap_text` | short, frequent text work |
-| `brief` | plain-language notes on public changes. It may use DeepSeek, so send private repositories to `cheap_text` |
+| `brief` | plain-language notes on approval cards, written by DeepSeek |
 | `vision` | reading images |
 | `quality_text` | writing and reasoning that people read |
 | `review` | second opinion on a pull request, next to the Codex review |
-| `flagship_audit`, `audit_claude`, `audit_gemini` | rare, important audits: one vote each from the strongest OpenAI, Claude and Gemini model |
+| `flagship_audit`, `audit_claude`, `audit_gemini` | the quant monthly report audit: one vote each from the strongest OpenAI, Claude and Gemini model |
 | `coding_agent` | code repair by an agent |
 
 ## GitHub Actions
