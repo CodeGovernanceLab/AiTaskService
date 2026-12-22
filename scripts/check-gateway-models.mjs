@@ -116,10 +116,11 @@ async function main(argv){
   const config=JSON.parse(fs.readFileSync(path.join(ROOT,'config','gateway-models.json'),'utf8'));
   const res=await fetch(CATALOG_URL,{headers:{'user-agent':'gateway-model-check/1.0'},signal:AbortSignal.timeout(30000)});
   if(!res.ok)throw new Error(`catalog HTTP ${res.status}`);
+  const catalog=await res.json();// read before the next request: the time limit covers the body too
   // Scores are a help, not a requirement: without them the other checks still run.
   const score=await fetch(SCORES_URL,{signal:AbortSignal.timeout(30000)})
     .then(async r=>scoresOf((await r.json()).data)).catch(()=>null);
-  const result={...compare(config,await res.json(),score??undefined),unscored:!score};
+  const result={...compare(config,catalog,score??undefined),unscored:!score};
   const text=report(result);
   console.log(text);
   const at=argv.indexOf('--report');
