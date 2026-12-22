@@ -59,7 +59,7 @@
       },
       "scenarios": [
         "review",
-        "brief"
+        "summary"
       ],
       "limits": {
         "daily_requests": 300,
