@@ -96,8 +96,8 @@ test('gateway: OIDC exchange then chat with the short-lived token; PR context ge
   assert.equal(r.status,200);
   assert.equal(h.calls[0].url,'https://api.openai.com/v1/chat/completions');
   const openaiBody=JSON.parse(h.calls[0].init.body);
-  assert.equal(openaiBody.model,'gpt-6-luna');
-  assert.equal(openaiBody.max_completion_tokens,100);
+  assert.equal(openaiBody.model,MODELS.scenarios.flagship_audit.primary.model);
+  assert.equal(openaiBody.max_completion_tokens,100+MODELS.scenarios.flagship_audit.primary.thinking_tokens);
   assert.equal(openaiBody.max_tokens,undefined);
   const claims=await verifyToken(token,{keys:KEYS},T0);
   assert.deepEqual(claims.scn,['review','flagship_audit']);
@@ -150,8 +150,8 @@ test('gateway: quota_exhausted is typed and distinct; fallback attempt reserves 
   const h=harness({registryJson:r,fetchImpl:async()=>(++n===1?new Response('x',{status:500}):ok())});
   const a=await h.gw.fetch(chatReq(msg),ENV,BINDING);assert.equal(a.status,200);
   assert.equal(h.calls.length,2);
-  assert.ok(h.calls[1].url.includes('anthropic'));
-  assert.equal(JSON.parse(h.calls[1].init.body).model,'claude-haiku-5-5');
+  assert.ok(h.calls[0].url.includes('anthropic'));
+  assert.equal(JSON.parse(h.calls[1].init.body).model,'gemini-3.5-flash-lite');
   // next request: primary reserve fails -> quota_exhausted, no upstream call
   const b=await h.gw.fetch(chatReq(msg),ENV,BINDING);
   assert.equal(b.status,429);
@@ -184,8 +184,8 @@ test('gateway: upstream errors are not quota errors; usage-unknown timeout charg
   const failed=await h3.gw.fetch(chatReq(msg),ENV,BINDING);
   // Per-hop status codes only; the vendor body never reaches the caller.
   assert.deepEqual(await failed.json(),{error:{type:'upstream_unavailable',attempts:[
-    {vendor:'gemini',model:'gemini-3.5-flash-lite',kind:'http_error',status:500,reason:'other'},
-    {vendor:'anthropic',model:'claude-haiku-5-5',kind:'http_error',status:500,reason:'other'}]}});
+    {vendor:'anthropic',model:'claude-haiku-5-5',kind:'http_error',status:500,reason:'other'},
+    {vendor:'gemini',model:'gemini-3.5-flash-lite',kind:'http_error',status:500,reason:'other'}]}});
   assert.equal((await h3.ledgerFor('qsl-telegram-assistant').remaining({dailyCap:200,monthlyCapMicro:3e6,now:T0})).monthly_micro,3e6);
 });
 test('gateway: anthropic request/response translation and settle on actual usage',async()=>{
@@ -194,7 +194,7 @@ test('gateway: anthropic request/response translation and settle on actual usage
   const res=await h.gw.fetch(chatReq({model:'quality_text',messages:[{role:'system',content:'be brief'},{role:'user',content:'hi'}],max_tokens:50}),ENV,BINDING);
   const j=await res.json();
   assert.equal(j.choices[0].message.content,'hello');assert.equal(j.usage.prompt_tokens,7);
-  assert.equal(sent.system,'be brief');assert.equal(sent.model,'claude-sonnet-5-5');assert.deepEqual(sent.messages,[{role:'user',content:[{type:'text',text:'hi'}]}]);
+  assert.equal(sent.system,'be brief');assert.equal(sent.model,MODELS.scenarios.quality_text.primary.model);assert.deepEqual(sent.messages,[{role:'user',content:[{type:'text',text:'hi'}]}]);
   assert.equal(h.calls[0].init.headers['x-api-key'],ENV.ANTHROPIC_API_KEY);
   const rem=await h.ledgerFor('qsl-telegram-assistant').remaining({dailyCap:200,monthlyCapMicro:3e6,now:T0});
   assert.equal(rem.monthly_micro,3e6-Math.ceil(7*2+3*10));
@@ -267,12 +267,12 @@ test('log: whitelist drops unknown and auth fields on every path',async()=>{
 });
 
 test('usage export: per-caller monthly record from the ledger',async()=>{
-  const h=harness({fetchImpl:async()=>ok({prompt_tokens:1000,completion_tokens:1000})});
+  const h=harness({fetchImpl:async url=>url.includes('anthropic')?new Response('',{status:500}):ok({prompt_tokens:1000,completion_tokens:1000})});
   await h.gw.fetch(chatReq(msg),ENV,BINDING);
   const u=await h.gw.exportUsage('2026-12');
-  const row=u.callers.find(c=>c.caller==='qsl-telegram-assistant');
-  assert.equal(row.requests,1);assert.equal(row.cost_usd,(1000*0.3+1000*2.5)/1e6);
-  assert.deepEqual(row.scenarios,{cheap_text:{requests:1,cost_usd:row.cost_usd}});
+  const row=u.callers.find(c=>c.caller==='qsl-telegram-assistant'),{price_in,price_out}=MODELS.scenarios.cheap_text.fallback;
+  assert.equal(row.requests,2);assert.equal(row.cost_usd,(1000*price_in+1000*price_out)/1e6);
+  assert.deepEqual(row.scenarios,{cheap_text:{requests:2,cost_usd:row.cost_usd}});
   assert.ok(!u.callers.some(c=>c.caller==='gdei-assistant'));
 });
 
@@ -284,7 +284,7 @@ test('contract: quality_text tool call round trip through Anthropic (service bin
   const h=harness({fetchImpl:async(u,init)=>{sent=JSON.parse(init.body);return anthropicToolUse();}});
   const res=await h.gw.fetch(chatReq({model:'quality_text',messages:toolTurn.slice(0,2),tools:TOOLS,tool_choice:'auto',max_tokens:300}),ENV,BINDING);
   assert.equal(res.status,200);
-  assert.equal(sent.model,'claude-sonnet-5-5');
+  assert.equal(sent.model,MODELS.scenarios.quality_text.primary.model);
   assert.deepEqual(sent.tools,[{name:'list_open_prs',description:'List open PRs',input_schema:TOOLS[0].function.parameters}]);
   assert.deepEqual(sent.tool_choice,{type:'auto'});
   const j=await res.json(),m=j.choices[0].message;
@@ -296,7 +296,7 @@ test('contract: tool results and prior tool calls map to Anthropic blocks; quali
   let sent;
   const h=harness({fetchImpl:async(u,init)=>{sent=JSON.parse(init.body);return new Response(JSON.stringify({id:'m',stop_reason:'end_turn',content:[{type:'text',text:'a#1 is open'}],usage:{input_tokens:5,output_tokens:5}}),{status:200});}});
   const res=await h.gw.fetch(chatReq({model:'quality_text',messages:toolTurn,tools:TOOLS,tool_choice:'required',max_tokens:300}),ENV,BINDING);
-  assert.equal(res.status,200);assert.equal(sent.model,'claude-sonnet-5-5');
+  assert.equal(res.status,200);assert.equal(sent.model,MODELS.scenarios.quality_text.primary.model);
   assert.equal(sent.system,'read-only assistant\nAnswer by calling one of the provided tools.');
   assert.deepEqual(sent.tool_choice,{type:'auto'});// forced tool use is a 400 on this model
   assert.deepEqual(sent.messages[1],{role:'assistant',content:[{type:'tool_use',id:'call_1',name:'list_open_prs',input:{org:'QSL'}}]});
@@ -311,14 +311,14 @@ test('contract: tool results and prior tool calls map to Anthropic blocks; quali
   await h.gw.fetch(chatReq({model:'quality_text',messages:toolTurn.slice(0,2),tools:TOOLS,tool_choice:'none',max_tokens:50}),ENV,BINDING);
   assert.equal(sent.tools,undefined);
 });
-test('contract: cheap_text primary is OpenAI-compatible and passes tools and tool messages through unchanged',async()=>{
+test('contract: the OpenAI-compatible cheap_text hop is used after Anthropic and passes tools and tool messages through unchanged',async()=>{
   let sent;
-  const h=harness({fetchImpl:async(u,init)=>{sent=JSON.parse(init.body);
+  const h=harness({fetchImpl:async(u,init)=>{if(u.includes('anthropic'))return new Response('',{status:500});sent=JSON.parse(init.body);
     return new Response(JSON.stringify({id:'g',choices:[{index:0,finish_reason:'tool_calls',message:{role:'assistant',content:null,tool_calls:[{id:'c2',type:'function',function:{name:'list_open_prs',arguments:'{}'}}]}}],usage:{prompt_tokens:9,completion_tokens:4}}),{status:200});}});
   const res=await h.gw.fetch(chatReq({model:'cheap_text',messages:toolTurn,tools:TOOLS,max_tokens:100,stream:false,logit_bias:{1:1}}),ENV,BINDING);
   const j=await res.json();
   assert.equal(res.status,200);assert.equal(j.choices[0].message.tool_calls[0].id,'c2');
-  assert.ok(h.calls[0].url.startsWith('https://generativelanguage.googleapis.com/'));
+  assert.ok(h.calls[1].url.startsWith('https://generativelanguage.googleapis.com/'));
   assert.equal(sent.model,'gemini-3.5-flash-lite');
   assert.deepEqual(sent.tools,TOOLS);
   // Gemini needs a signature on replayed calls; everything else passes through unchanged.
@@ -352,38 +352,49 @@ test('contract: invalid tool-call arguments in history are a 400, not a spend',a
   assert.equal(r.status,400);assert.equal(h.calls.length,0);
 });
 
-test('gateway: Claude hops never receive temperature and take thinking from the registry',async()=>{
+test('gateway: Claude hops never receive temperature and take effort and thinking room from the registry',async()=>{
   const sent=[];
   const f=await oidcFixture();
-  const h=harness({jwks:f.jwks,fetchImpl:async(u,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({id:'m',content:[{type:'text',text:'ok'}],stop_reason:'end_turn',usage:{input_tokens:5,output_tokens:5}}),{status:200});}});
+  const h=harness({jwks:f.jwks,fetchImpl:async(u,init)=>{if(!u.includes('anthropic'))return new Response('',{status:500});sent.push(JSON.parse(init.body));return new Response(JSON.stringify({id:'m',content:[{type:'text',text:'ok'}],stop_reason:'end_turn',usage:{input_tokens:5,output_tokens:5}}),{status:200});}});
   const {token}=await signToken({sub:'weekly-fixer',scn:['review']},{keys:KEYS,activeKid:'k1'},T0);
   const review={model:'review',messages:[{role:'user',content:'x'}],max_tokens:400,temperature:0};
   assert.equal((await h.gw.fetch(chatReq(review,token),ENV)).status,200);
   assert.equal((await h.gw.fetch(chatReq({...review,model:'quality_text'}),ENV,BINDING)).status,200);
-  assert.deepEqual(sent.map(b=>[b.model,b.temperature,b.thinking]),[
-    ['claude-sonnet-5-5',undefined,{type:'between_tools'}],['claude-sonnet-5-5',undefined,undefined]]);
-  const models=clone(MODELS);models.scenarios.cheap_text.primary.thinking='disabled';
-  await assert.rejects(loadRegistry({registry:REAL,schema:SCHEMA,models}),RegistryError);
+  const want=[MODELS.scenarios.review.fallback,MODELS.scenarios.quality_text.primary];
+  assert.deepEqual(sent.map(b=>[b.model,b.temperature,b.thinking,b.output_config,b.max_tokens]),
+    want.map(p=>[p.model,undefined,undefined,{effort:p.effort},400+p.thinking_tokens]));
+  for(const change of [{thinking:'disabled'},{timeout_ms:10},{effort:'huge'},{thinking_tokens:-1},{thinking_tokens:99999}]){
+    const models=clone(MODELS);Object.assign(models.scenarios.cheap_text.fallback,change);
+    await assert.rejects(loadRegistry({registry:REAL,schema:SCHEMA,models}),RegistryError);
+  }
 });
 test('gateway: a vendor out of quota is skipped during the cooldown, then tried again',async()=>{
   let t=T0;
-  const h=harness({now:()=>t,fetchImpl:async url=>url.includes('googleapis')?new Response('{}',{status:429}):
-    new Response(JSON.stringify({id:'m',content:[{type:'text',text:'ok'}],stop_reason:'end_turn',usage:{input_tokens:1,output_tokens:1}}),{status:200})});
+  const h=harness({now:()=>t,fetchImpl:async url=>url.includes('anthropic')?new Response('{}',{status:429}):ok()});
   const hosts=()=>h.calls.map(c=>new URL(c.url).hostname.split('.')[0]);
   for(let i=0;i<2;i++)assert.equal((await h.gw.fetch(chatReq(msg),ENV,BINDING)).status,200);
-  assert.deepEqual(hosts(),['generativelanguage','api','api']);
+  assert.deepEqual(hosts(),['api','generativelanguage','generativelanguage']);
   t+=16*60*1000;
   await h.gw.fetch(chatReq(msg),ENV,BINDING);
-  assert.deepEqual(hosts().slice(3),['generativelanguage','api']);
+  assert.deepEqual(hosts().slice(3),['api','generativelanguage']);
 });
 
 test('registry: validate both hops, even on unused scenarios',async()=>{
-  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','quality_text','review','vision']);
+  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['audit_claude','audit_gemini','brief','cheap_text','coding_agent','flagship_audit','quality_text','review','vision']);
   assert.deepEqual(REAL.callers[0].scenarios,['cheap_text','quality_text']);
   assert.equal(MODELS.vendors.opencode_go.key_env,'OPENCODE_API_KEY');
   assert.equal(MODELS.vendors.deepseek.key_env,'DEEPSEEK_API_KEY');
   assert.equal(MODELS.vendors.deepseek.base_url,'https://api.deepseek.com/v1');
-  assert.equal(MODELS.scenarios.flagship_audit.fallback,undefined);
+  // Three independent votes: a fallback would let one vendor vote for another.
+  for(const [name,vendor] of [['flagship_audit','openai'],['audit_claude','anthropic'],['audit_gemini','gemini']]){
+    assert.equal(MODELS.scenarios[name].primary.vendor,vendor);
+    assert.equal(MODELS.scenarios[name].fallback,undefined);
+  }
+  // Codex is the first reviewer, so the second one must not be an OpenAI model.
+  for(const slot of ['primary','fallback'])assert.notEqual(MODELS.scenarios.review[slot].vendor,'openai');
+  // Only brief may reach DeepSeek.
+  assert.deepEqual(Object.entries(MODELS.scenarios).filter(([,r])=>[r.primary,r.fallback].some(h=>h?.vendor==='deepseek')).map(([n])=>n),['brief']);
+  assert.equal(MODELS.scenarios.coding_agent.fallback,undefined);
   for(const mutate of [
     m=>{delete m.scenarios.vision.primary;},
     m=>{delete m.scenarios.review.fallback.capabilities;},
@@ -392,7 +403,7 @@ test('registry: validate both hops, even on unused scenarios',async()=>{
     m=>{m.scenarios.review.primary.capabilities=['text'];},
     m=>{m.scenarios.review.fallback.capabilities=['text'];},
     m=>{delete m.scenarios.cheap_text.fallback.price_out;},
-    m=>{m.scenarios.coding_agent.fallback=m.scenarios.review.primary;}, // anthropic cannot satisfy stream capability
+    m=>{m.scenarios.coding_agent.fallback=m.scenarios.review.fallback;}, // anthropic cannot satisfy stream capability
   ]){
     const models=clone(MODELS);
     mutate(models);

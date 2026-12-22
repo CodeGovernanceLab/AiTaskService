@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compare,family,report} from '../scripts/check-gateway-models.mjs';
+import {compare,family,newcomers,report} from '../scripts/check-gateway-models.mjs';
 
 const model=(release_date,input,output,extra={})=>({release_date,cost:{input,output},tool_call:true,...extra});
 const catalog=()=>({
@@ -35,6 +35,16 @@ test('price drift and retired models must change; a newer sibling is only a sugg
 });
 
 test('flat subscriptions skip the price check, held-back models stay quiet, a broken catalog throws',()=>{
-  assert.deepEqual(compare(config(hop('opencode_go','glm-5.3',0,0)),catalog()),{fixes:[],newer:[]});
+  assert.deepEqual(compare(config(hop('opencode_go','glm-5.3',0,0)),catalog()),{fixes:[],newer:[],others:[]});
   assert.throws(()=>compare(config(hop('openai','gpt-6-luna',0.1,0.5)),catalog()),/no models for openai/);
+});
+
+test('a renamed line at a similar price is listed; other prices, old and unusable models are not',()=>{
+  const models={'gemini-3.8-flash':model('2026-09-02',1.5,7.5),'gemini-helium':model('2026-12-18',1.5,7.5),
+    'gemini-big':model('2026-12-18',4,20),'gemini-old':model('2026-01-01',1.5,7.5),
+    'gemini-gone':model('2026-12-18',1.5,7.5,{status:'deprecated'}),'gemini-embed':model('2026-12-18',1.5,0,{tool_call:false})};
+  assert.deepEqual(newcomers('gemini-3.8-flash',models),['`gemini-helium` (2026-12-18, 1.5/7.5)']);
+  const found=compare(config(hop('gemini','gemini-3.8-flash',1.5,7.5)),{google:{models}});
+  assert.deepEqual([found.fixes,found.newer],[[],[]]);
+  assert.match(report(found),/similar price[^]*gemini-helium[^]*review\.primary/);
 });
