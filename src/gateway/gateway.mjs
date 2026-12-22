@@ -6,7 +6,9 @@ import {callVendor,callVendorStream,scanSseUsage,UpstreamError} from './upstream
 import {estimateInput,validRequest} from './request.mjs';
 
 const JSON_HEADERS={'content-type':'application/json'};
-const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:JSON_HEADERS});
+const reply=(status,body,headers={})=>new Response(JSON.stringify(body),{status,headers:{...JSON_HEADERS,...headers}});
+// Which hop answered. Callers that need two distinct vendors verify it from these headers.
+const hopHeaders=(hop,fallback)=>({'x-gateway-vendor':hop.vendor,'x-gateway-model':hop.model,'x-gateway-fallback':String(fallback)});
 const err=(status,type,extra={})=>reply(status,{error:{type,...extra}});
 const bearer=r=>{const m=/^Bearer (\S+)$/.exec(r.headers.get('authorization')??'');return m?m[1]:null;};
 const hopsOf=route=>[route.primary,route.fallback].filter(Boolean);
@@ -164,9 +166,7 @@ async function attemptStream({id,hop,body,env,ledger,reserved,fields,started},{l
   return {response:new Response(readable,{status:200,headers:{
     'content-type':'text/event-stream; charset=utf-8',
     'cache-control':'no-cache',
-    'x-gateway-vendor':hop.vendor,
-    'x-gateway-model':hop.model,
-    'x-gateway-fallback':String(fields.fallback),
+    ...hopHeaders(hop,fields.fallback),
   }})};
 }
 
@@ -229,7 +229,7 @@ async function chat(request,env,{entry,scope},deps){
     if(out){
       log({...fields,tokens_in:out.tokens_in,tokens_out:out.tokens_out,cost_usd:cost/1e6,status:200,latency_ms:now()-started});
       const gwMeta={vendor:hop.vendor,model:hop.model,fallback:i>0,...(downgradedFrom?{downgraded_from:downgradedFrom}:{})};
-      return reply(200,{...out.response,model:effectiveScenario,gateway:gwMeta});
+      return reply(200,{...out.response,model:effectiveScenario,gateway:gwMeta},hopHeaders(hop,i>0));
     }
     failed(result,hop);
   }
