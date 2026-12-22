@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. Scenario names describe the kind of work, not an application. flagship_audit, flagship_second and flagship_third are three independent opinions: the best model of three vendors and no fallback, so one vendor never answers for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. summary writes short plain-language notes and translations; it may send private text to DeepSeek (Owner decision, 2026-12-22).",
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. Scenario names describe the kind of work, not an application. review and review_second share no vendor, so together they are two independent opinions. flagship_audit, flagship_second and flagship_third are three independent opinions: the best model of three vendors and no fallback, so one vendor never answers for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. summary writes short plain-language notes and translations; it may send private text to DeepSeek (Owner decision, 2026-12-22).",
   "vendors": {
     "anthropic": {
       "api": "anthropic",
@@ -127,6 +127,29 @@
         "model": "claude-sonnet-5-6",
         "price_in": 2,
         "price_out": 10,
+        "effort": "low",
+        "thinking_tokens": 2048,
+        "timeout_ms": 35000,
+        "capabilities": ["text", "vision", "json", "tools"]
+      }
+    },
+    "review_second": {
+      "capabilities": ["text", "json"],
+      "primary": {
+        "vendor": "openai",
+        "model": "gpt-6.2-sol",
+        "price_in": 2,
+        "price_out": 10,
+        "effort": "low",
+        "thinking_tokens": 2048,
+        "timeout_ms": 35000,
+        "capabilities": ["text", "vision", "json", "tools"]
+      },
+      "fallback": {
+        "vendor": "gemini",
+        "model": "gemini-helium",
+        "price_in": 1.5,
+        "price_out": 7.5,
         "effort": "low",
         "thinking_tokens": 2048,
         "timeout_ms": 35000,

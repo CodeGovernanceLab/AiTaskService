@@ -59,6 +59,7 @@
       },
       "scenarios": [
         "review",
+        "review_second",
         "summary"
       ],
       "limits": {

@@ -27,7 +27,8 @@ A scenario describes a kind of work, not an application, so several callers can 
 | `summary` | short plain-language summaries and translations |
 | `quality_text` | writing and reasoning that people read |
 | `vision` | reading images |
-| `review` | a second opinion from a vendor other than OpenAI |
+| `review` | an opinion on a change from a vendor other than OpenAI and Google |
+| `review_second` | another opinion, from OpenAI or Google, so never from the vendor that answered `review` |
 | `coding_agent` | multi-step code work by an agent, with streaming |
 | `flagship_audit`, `flagship_second`, `flagship_third` | rare, important judgements. Ask one, two or all three for a single, dual or triple opinion; each is the best model of a different vendor |
 

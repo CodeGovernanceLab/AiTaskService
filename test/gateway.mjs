@@ -380,7 +380,7 @@ test('gateway: a vendor out of quota is skipped during the cooldown, then tried 
 });
 
 test('registry: validate both hops, even on unused scenarios',async()=>{
-  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','flagship_second','flagship_third','quality_text','review','summary','vision']);
+  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','flagship_second','flagship_third','quality_text','review','review_second','summary','vision']);
   assert.deepEqual(REAL.callers[0].scenarios,['cheap_text','quality_text']);
   assert.equal(MODELS.vendors.opencode_go.key_env,'OPENCODE_API_KEY');
   assert.equal(MODELS.vendors.deepseek.key_env,'DEEPSEEK_API_KEY');
@@ -392,6 +392,9 @@ test('registry: validate both hops, even on unused scenarios',async()=>{
   }
   // Codex is the first reviewer, so the second one must not be an OpenAI model.
   for(const slot of ['primary','fallback'])assert.notEqual(MODELS.scenarios.review[slot].vendor,'openai');
+  // Without Codex these two are the independent pair, whichever hop answers.
+  const vendorsOf=name=>Object.values(MODELS.scenarios[name]).map(h=>h.vendor).filter(Boolean);
+  assert.deepEqual(vendorsOf('review').filter(v=>vendorsOf('review_second').includes(v)),[]);
   // Only summary may reach DeepSeek.
   assert.deepEqual(Object.entries(MODELS.scenarios).filter(([,r])=>[r.primary,r.fallback].some(h=>h?.vendor==='deepseek')).map(([n])=>n),['summary']);
   assert.equal(MODELS.scenarios.coding_agent.fallback,undefined);

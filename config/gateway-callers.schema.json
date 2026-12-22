@@ -63,7 +63,7 @@
               },
               "scenarios": {
                 "type": "array", "minItems": 1, "uniqueItems": true,
-                "items": {"enum": ["cheap_text", "summary", "vision", "quality_text", "review", "flagship_audit", "flagship_second", "flagship_third", "coding_agent"]}
+                "items": {"enum": ["cheap_text", "summary", "vision", "quality_text", "review", "review_second", "flagship_audit", "flagship_second", "flagship_third", "coding_agent"]}
               },
               "limits": {
                 "type": "object", "additionalProperties": false,
