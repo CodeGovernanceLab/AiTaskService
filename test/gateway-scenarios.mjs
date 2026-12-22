@@ -164,8 +164,10 @@ test('usage: two scenarios share one caller cap and settle into separate rows',a
 
 test('response: names the vendor and model that answered, including after fallback',async()=>{
   const h=harness({fetchImpl:async url=>url.includes('anthropic')?new Response('',{status:500}):ok()});
-  const r=await (await h.gw.fetch(chatReq({...msg,model:'quality_text'}),ENV,BINDING)).json();
+  const res=await h.gw.fetch(chatReq({...msg,model:'quality_text'}),ENV,BINDING),r=await res.json();
   assert.equal(r.model,'quality_text');
+  // AgentOps accepts a second review only with these headers.
+  for(const [name,value] of Object.entries(r.gateway))assert.equal(res.headers.get(`x-gateway-${name}`),String(value));
   assert.deepEqual(r.gateway,{vendor:MODELS.scenarios.quality_text.fallback.vendor,model:MODELS.scenarios.quality_text.fallback.model,fallback:true});
 });
 
