@@ -10,7 +10,9 @@
 3. Run the local checks before pushing:
 
 ```sh
-bash tests/run.sh
+npm ci
+npm run build
+npm test
 ```
 
 ## Pull Request Standards
