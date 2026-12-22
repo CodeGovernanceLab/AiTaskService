@@ -70,7 +70,7 @@
     {
       "id": "agentops-monthly-audit",
       "managed": true,
-      "purpose": "AgentOps monthly rule check (asks no model today)",
+      "purpose": "AgentOps monthly audit of merged pull requests",
       "owner": "owner",
       "enabled": true,
       "auth": {
@@ -81,11 +81,12 @@
         "workflow": "CodeGovernanceLab/AgentOps/.github/workflows/monthly-audit.yml@refs/heads/main"
       },
       "scenarios": [
-        "review"
+        "flagship_audit",
+        "flagship_second"
       ],
       "limits": {
         "daily_requests": 50,
-        "monthly_cost_usd": 1,
+        "monthly_cost_usd": 10,
         "max_tokens": 4096
       }
     },
