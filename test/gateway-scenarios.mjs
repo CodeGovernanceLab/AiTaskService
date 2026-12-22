@@ -321,3 +321,16 @@ test('effort: OpenAI-compatible hops get reasoning_effort and thinking room, and
   const hop=MODELS.scenarios.vision.primary,body=sent(h);
   assert.deepEqual([body.reasoning_effort,body.max_tokens,body.temperature],[hop.effort,20+hop.thinking_tokens,undefined]);
 });
+
+test('brief: DeepSeek answers without thinking and Haiku takes over when it cannot',async()=>{
+  const registryJson=registryWith();registryJson.callers[0].scenarios=['brief'];
+  let down=false;
+  const h=harness({registryJson,fetchImpl:async url=>url.includes('anthropic')?anthropicText('x'):down?new Response('',{status:402}):ok()});
+  const ask=async env=>(await (await h.gw.fetch(chatReq({...msg,model:'brief',temperature:0.1}),env,BINDING)).json()).gateway.vendor;
+  const env={...ENV,DEEPSEEK_API_KEY:'k'};
+  assert.equal(await ask(env),'deepseek');
+  assert.deepEqual([sent(h).thinking,sent(h).temperature],[{type:'disabled'},0.1]);
+  assert.equal(await ask({...ENV,DEEPSEEK_API_KEY:undefined}),'anthropic');
+  down=true;
+  assert.equal(await ask(env),'anthropic');
+});

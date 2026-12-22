@@ -58,7 +58,7 @@ function toAnthropic(body,hop){
     p.tools=body.tools.map(x=>({name:x.function.name,description:x.function.description??'',input_schema:x.function.parameters??{type:'object',properties:{}}}));
     const c=body.tool_choice;
     p.tool_choice={type:'auto'};
-    // Forced tool use is a 400 on Claude Sonnet 5.5: ask for the call instead.
+    // Forced tool use is a 400 on current Claude models: ask for the call instead.
     if(c==='required')sys.push('Answer by calling one of the provided tools.');
     else if(c?.type==='function')sys.push(`Answer by calling the ${c.function.name} tool.`);
   }
@@ -75,6 +75,7 @@ export function buildRequest(vendor,hop,body,env,session){
   if(vendor.session_header&&session)headers[vendor.session_header]=session;
   const maxTokensKey=new URL(vendor.base_url).hostname==='api.openai.com'?'max_completion_tokens':'max_tokens';
   const payload={model:hop.model,[maxTokensKey]:outputTokens(body,hop),messages:vendorMessages(vendor,body.messages)};// explicit field list: nothing else is forwarded
+  if(hop.thinking)payload.thinking={type:hop.thinking};
   if(hop.effort)payload.reasoning_effort=hop.effort;
   // Reasoning models of every vendor here ignore or reject custom sampling.
   else if(body.temperature!==undefined)payload.temperature=body.temperature;
@@ -111,7 +112,7 @@ export function parseResponse(vendor,hop,json,format){
     response:{id:json.id,object:'chat.completion',model:hop.model,choices:[{index:0,message,finish_reason:finish}],usage}};
 }
 const httpError=async res=>new UpstreamError(res.status===429?'rate_limited':'http_error',res.status,null,await failureReason(res));
-export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=60000,session}){
+export async function callVendor(vendor,hop,body,env,{fetchImpl=fetch,timeoutMs=hop.timeout_ms??60000,session}){
   const req=buildRequest(vendor,hop,body,env,session);
   let res;
   try{res=await fetchImpl(req.url,{method:'POST',headers:req.headers,body:req.body,redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});}

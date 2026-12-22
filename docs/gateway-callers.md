@@ -2,7 +2,7 @@
 
 Use an OpenAI-compatible client with base URL `${AI_GATEWAY_URL}/v1` and
 `POST /v1/chat/completions`. Set `model` to an authorized scenario
-(`cheap_text`, `vision`, `quality_text`, `review`, OIDC-only `flagship_audit`, or `coding_agent`).
+(see the table below). `flagship_audit`, `audit_claude` and `audit_gemini` need a GitHub OIDC caller.
 Use non-streaming requests unless the scenario declares `stream` capability (`coding_agent` supports OpenAI-compatible SSE streaming. It has no fallback: when the subscription is used up it returns `upstream_rate_limited` until the reset). Only `vision` and `quality_text` accept user
 `image_url` parts with inline base64 PNG, JPEG, GIF or WebP data URLs.
 Use `response_format` with `json_object` or a named `json_schema` with a
@@ -15,6 +15,20 @@ Upstream errors list `attempts` (`vendor`, `model`, `kind`, `status`, and a fixe
 `max_tokens` limits the answer you expect; the gateway adds room for model thinking, which is billed as output.
 Reasoning models ignore `temperature`, and a forced `tool_choice` becomes an instruction to call the tool.
 The gateway handles fallback. Each successful response carries `gateway: {vendor, model, fallback}` naming the hop that answered. All scenarios share the caller's limits.
+
+## Choosing a scenario
+
+The caller names the task; `config/gateway-models.json` maps it to a model. There is no automatic model choice.
+
+| Scenario | Use |
+|---|---|
+| `cheap_text` | short, frequent text work |
+| `brief` | plain-language notes on public changes. It may use DeepSeek, so send private repositories to `cheap_text` |
+| `vision` | reading images |
+| `quality_text` | writing and reasoning that people read |
+| `review` | second opinion on a pull request, next to the Codex review |
+| `flagship_audit`, `audit_claude`, `audit_gemini` | rare, important audits: one vote each from the strongest OpenAI, Claude and Gemini model |
+| `coding_agent` | code repair by an agent |
 
 ## GitHub Actions
 

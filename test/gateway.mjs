@@ -355,15 +355,15 @@ test('contract: invalid tool-call arguments in history are a 400, not a spend',a
 test('gateway: Claude hops never receive temperature and take effort and thinking room from the registry',async()=>{
   const sent=[];
   const f=await oidcFixture();
-  const h=harness({jwks:f.jwks,fetchImpl:async(u,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({id:'m',content:[{type:'text',text:'ok'}],stop_reason:'end_turn',usage:{input_tokens:5,output_tokens:5}}),{status:200});}});
+  const h=harness({jwks:f.jwks,fetchImpl:async(u,init)=>{if(!u.includes('anthropic'))return new Response('',{status:500});sent.push(JSON.parse(init.body));return new Response(JSON.stringify({id:'m',content:[{type:'text',text:'ok'}],stop_reason:'end_turn',usage:{input_tokens:5,output_tokens:5}}),{status:200});}});
   const {token}=await signToken({sub:'weekly-fixer',scn:['review']},{keys:KEYS,activeKid:'k1'},T0);
   const review={model:'review',messages:[{role:'user',content:'x'}],max_tokens:400,temperature:0};
   assert.equal((await h.gw.fetch(chatReq(review,token),ENV)).status,200);
   assert.equal((await h.gw.fetch(chatReq({...review,model:'quality_text'}),ENV,BINDING)).status,200);
-  const want=['review','quality_text'].map(s=>MODELS.scenarios[s].primary);
+  const want=[MODELS.scenarios.review.fallback,MODELS.scenarios.quality_text.primary];
   assert.deepEqual(sent.map(b=>[b.model,b.temperature,b.thinking,b.output_config,b.max_tokens]),
     want.map(p=>[p.model,undefined,undefined,{effort:p.effort},400+p.thinking_tokens]));
-  for(const change of [{thinking:'disabled'},{effort:'huge'},{thinking_tokens:-1},{thinking_tokens:99999}]){
+  for(const change of [{thinking:'disabled'},{timeout_ms:10},{effort:'huge'},{thinking_tokens:-1},{thinking_tokens:99999}]){
     const models=clone(MODELS);Object.assign(models.scenarios.cheap_text.fallback,change);
     await assert.rejects(loadRegistry({registry:REAL,schema:SCHEMA,models}),RegistryError);
   }
@@ -380,14 +380,20 @@ test('gateway: a vendor out of quota is skipped during the cooldown, then tried 
 });
 
 test('registry: validate both hops, even on unused scenarios',async()=>{
-  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','quality_text','review','vision']);
+  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['audit_claude','audit_gemini','brief','cheap_text','coding_agent','flagship_audit','quality_text','review','vision']);
   assert.deepEqual(REAL.callers[0].scenarios,['cheap_text','quality_text']);
   assert.equal(MODELS.vendors.opencode_go.key_env,'OPENCODE_API_KEY');
   assert.equal(MODELS.vendors.deepseek.key_env,'DEEPSEEK_API_KEY');
   assert.equal(MODELS.vendors.deepseek.base_url,'https://api.deepseek.com/v1');
-  // Callers count flagship_audit as the OpenAI vote next to an Anthropic review.
-  for(const slot of ['primary','fallback'])assert.equal(MODELS.scenarios.flagship_audit[slot].vendor,'openai');
-  assert.equal(MODELS.scenarios.review.primary.vendor,'anthropic');
+  // Three independent votes: a fallback would let one vendor vote for another.
+  for(const [name,vendor] of [['flagship_audit','openai'],['audit_claude','anthropic'],['audit_gemini','gemini']]){
+    assert.equal(MODELS.scenarios[name].primary.vendor,vendor);
+    assert.equal(MODELS.scenarios[name].fallback,undefined);
+  }
+  // Codex is the first reviewer, so the second one must not be an OpenAI model.
+  for(const slot of ['primary','fallback'])assert.notEqual(MODELS.scenarios.review[slot].vendor,'openai');
+  // Only brief may reach DeepSeek.
+  assert.deepEqual(Object.entries(MODELS.scenarios).filter(([,r])=>[r.primary,r.fallback].some(h=>h?.vendor==='deepseek')).map(([n])=>n),['brief']);
   assert.equal(MODELS.scenarios.coding_agent.fallback,undefined);
   for(const mutate of [
     m=>{delete m.scenarios.vision.primary;},
@@ -397,7 +403,7 @@ test('registry: validate both hops, even on unused scenarios',async()=>{
     m=>{m.scenarios.review.primary.capabilities=['text'];},
     m=>{m.scenarios.review.fallback.capabilities=['text'];},
     m=>{delete m.scenarios.cheap_text.fallback.price_out;},
-    m=>{m.scenarios.coding_agent.fallback=m.scenarios.review.primary;}, // anthropic cannot satisfy stream capability
+    m=>{m.scenarios.coding_agent.fallback=m.scenarios.review.fallback;}, // anthropic cannot satisfy stream capability
   ]){
     const models=clone(MODELS);
     mutate(models);

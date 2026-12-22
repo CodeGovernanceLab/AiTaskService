@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. flagship_audit must stay on OpenAI: its callers pair it with an Anthropic review. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset.",
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. flagship_audit (OpenAI), audit_claude and audit_gemini are three independent votes: the strongest model of each vendor and no fallback, so one vendor never votes for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. brief may send text to DeepSeek: use it for public repositories only.",
   "vendors": {
     "anthropic": {
       "api": "anthropic",
@@ -45,6 +45,26 @@
         "model": "gemini-3.5-flash-lite",
         "price_in": 0.3,
         "price_out": 2.5,
+        "capabilities": ["text", "vision", "json", "tools"]
+      }
+    },
+    "brief": {
+      "capabilities": ["text"],
+      "primary": {
+        "vendor": "deepseek",
+        "model": "deepseek-flash",
+        "price_in": 0.15,
+        "price_out": 0.6,
+        "thinking": "disabled",
+        "timeout_ms": 8000,
+        "capabilities": ["text", "json", "tools"]
+      },
+      "fallback": {
+        "vendor": "anthropic",
+        "model": "claude-haiku-5-5",
+        "price_in": 0.1,
+        "price_out": 0.5,
+        "thinking": "disabled",
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -93,21 +113,23 @@
     "review": {
       "capabilities": ["text", "json"],
       "primary": {
+        "vendor": "opencode_go",
+        "model": "glm-5.3",
+        "price_in": 0,
+        "price_out": 0,
+        "effort": "low",
+        "thinking_tokens": 4096,
+        "timeout_ms": 35000,
+        "capabilities": ["text", "json", "tools", "stream"]
+      },
+      "fallback": {
         "vendor": "anthropic",
         "model": "claude-sonnet-5-6",
         "price_in": 2,
         "price_out": 10,
         "effort": "low",
         "thinking_tokens": 2048,
-        "capabilities": ["text", "vision", "json", "tools"]
-      },
-      "fallback": {
-        "vendor": "gemini",
-        "model": "gemini-helium",
-        "price_in": 1.5,
-        "price_out": 7.5,
-        "effort": "low",
-        "thinking_tokens": 2048,
+        "timeout_ms": 35000,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
@@ -118,18 +140,36 @@
         "model": "gpt-6.3-astra",
         "price_in": 8,
         "price_out": 40,
-        "effort": "low",
-        "thinking_tokens": 4096,
-        "capabilities": ["text", "vision", "json"]
-      },
-      "fallback": {
-        "vendor": "openai",
-        "model": "gpt-6.2-sol",
-        "price_in": 2,
-        "price_out": 10,
         "effort": "medium",
-        "thinking_tokens": 4096,
+        "thinking_tokens": 8192,
+        "timeout_ms": 85000,
         "capabilities": ["text", "vision", "json"]
+      }
+    },
+    "audit_claude": {
+      "capabilities": ["text", "json"],
+      "primary": {
+        "vendor": "anthropic",
+        "model": "claude-fable-5-2",
+        "price_in": 8,
+        "price_out": 40,
+        "effort": "medium",
+        "thinking_tokens": 8192,
+        "timeout_ms": 85000,
+        "capabilities": ["text", "vision", "json", "tools"]
+      }
+    },
+    "audit_gemini": {
+      "capabilities": ["text", "json"],
+      "primary": {
+        "vendor": "gemini",
+        "model": "gemini-4-carbon",
+        "price_in": 4,
+        "price_out": 20,
+        "effort": "medium",
+        "thinking_tokens": 8192,
+        "timeout_ms": 85000,
+        "capabilities": ["text", "vision", "json", "tools"]
       }
     },
     "coding_agent": {
@@ -139,6 +179,7 @@
         "model": "glm-5.3",
         "price_in": 0,
         "price_out": 0,
+        "effort": "high",
         "capabilities": ["text", "vision", "json", "tools", "stream"]
       }
     }

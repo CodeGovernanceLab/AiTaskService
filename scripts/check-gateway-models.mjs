@@ -32,7 +32,7 @@ function successor(id,models){
 const EDITION=/-healthcare$/;
 export function newcomers(id,models,limit=3){
   const {release_date:date='',cost}=models[id];
-  const near=c=>c?.input>=cost.input/2&&c.input<=cost.input*2;
+  const near=c=>c?.input>=cost.input*0.8&&c.input<=cost.input*1.25;
   return Object.entries(models)
     .filter(([other,meta])=>family(other)!==family(id)&&(meta.release_date??'')>date&&near(meta.cost)&&
       meta.status!=='deprecated'&&meta.tool_call===true&&!HELD_BACK.has(other)&&!EDITION.test(other))

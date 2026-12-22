@@ -58,7 +58,9 @@
         "workflow": "CodeGovernanceLab/AgentOps/.github/workflows/autoland.yml@refs/heads/main"
       },
       "scenarios": [
-        "review"
+        "review",
+        "brief",
+        "cheap_text"
       ],
       "limits": {
         "daily_requests": 300,
@@ -81,11 +83,13 @@
       },
       "scenarios": [
         "review",
-        "flagship_audit"
+        "flagship_audit",
+        "audit_claude",
+        "audit_gemini"
       ],
       "limits": {
-        "daily_requests": 50,
-        "monthly_cost_usd": 5,
+        "daily_requests": 80,
+        "monthly_cost_usd": 15,
         "max_tokens": 4096
       }
     },

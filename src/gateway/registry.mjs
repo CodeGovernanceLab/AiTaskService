@@ -3,13 +3,15 @@ import {outputValid} from '../validation.mjs';
 export class RegistryError extends Error{constructor(m){super(m);this.name='RegistryError';}}
 const bad=m=>{throw new RegistryError(m);};
 const capabilities=['text','vision','json','tools','stream'];
+const AUDITS=['flagship_audit','audit_claude','audit_gemini'];// the most expensive models
 const validPrice=p=>Number.isFinite(p)&&p>=0;
 
 function validateHop(hop,required,vendors){
   if(!hop||!Object.hasOwn(vendors,hop.vendor))bad('unknown vendor');
   if(!['openai','anthropic'].includes(vendors[hop.vendor]?.api))bad('unknown adapter');
   if(typeof hop.model!=='string'||!hop.model||!validPrice(hop.price_in)||!validPrice(hop.price_out))bad('invalid hop');
-  if(hop.thinking!==undefined&&(!['disabled','between_tools'].includes(hop.thinking)||vendors[hop.vendor].api!=='anthropic'))bad('invalid hop thinking');
+  if(hop.thinking!==undefined&&(!['disabled','between_tools'].includes(hop.thinking)||!(vendors[hop.vendor].api==='anthropic'||hop.vendor==='deepseek'&&hop.thinking==='disabled')))bad('invalid hop thinking');
+  if(hop.timeout_ms!==undefined&&!(Number.isInteger(hop.timeout_ms)&&hop.timeout_ms>=1000&&hop.timeout_ms<=120000))bad('invalid hop timeout_ms');
   if(hop.effort!==undefined&&!['minimal','low','medium','high'].includes(hop.effort))bad('invalid hop effort');
   if(hop.thinking_tokens!==undefined&&!(Number.isInteger(hop.thinking_tokens)&&hop.thinking_tokens>=0&&hop.thinking_tokens<=16384))bad('invalid hop thinking_tokens');
   if(!Array.isArray(hop.capabilities)||!required.every(c=>hop.capabilities.includes(c)))bad('missing hop capability');
@@ -31,7 +33,7 @@ function validateScenarios({scenarios,vendors}){
 function validateCaller(c,scenarios,identities){
   for(const name of c.scenarios){
     if(!Object.hasOwn(scenarios,name))bad('unknown scenario');
-    if(name==='flagship_audit'&&c.auth.type!=='github_oidc')bad('flagship_audit requires github_oidc');
+    if(AUDITS.includes(name)&&c.auth.type!=='github_oidc')bad(`${name} requires github_oidc`);
   }
   const a=c.auth;
   const key=a.type==='service_binding'
