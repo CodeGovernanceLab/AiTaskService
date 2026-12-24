@@ -47,7 +47,7 @@
     {
       "id": "agentops-autoland-review",
       "managed": true,
-      "purpose": "AgentOps autoland brief and YELLOW cross-vendor review",
+      "purpose": "AgentOps plain-language notes on approval cards",
       "owner": "owner",
       "enabled": true,
       "auth": {
@@ -58,7 +58,6 @@
         "workflow": "CodeGovernanceLab/AgentOps/.github/workflows/autoland.yml@refs/heads/main"
       },
       "scenarios": [
-        "review",
         "summary"
       ],
       "limits": {
