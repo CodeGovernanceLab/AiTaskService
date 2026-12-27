@@ -132,6 +132,50 @@
       }
     },
     {
+      "id": "medical-claim-sso-check",
+      "managed": true,
+      "purpose": "MedicalClaimAssistant weekly SSO session refresh CAPTCHA vision",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1377294726,
+        "ref": "refs/heads/main",
+        "workflow_claim": "job_workflow_ref",
+        "workflow": "PigbibiGovOps/MedicalClaimAssistant/.github/workflows/sso-session-check.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "vision"
+      ],
+      "limits": {
+        "daily_requests": 60,
+        "monthly_cost_usd": 2,
+        "max_tokens": 256
+      }
+    },
+    {
+      "id": "medical-claim-outpatient-submit",
+      "managed": true,
+      "purpose": "MedicalClaimAssistant outpatient login and CAPTCHA vision probe",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1377294726,
+        "ref": "refs/heads/main",
+        "workflow_claim": "job_workflow_ref",
+        "workflow": "PigbibiGovOps/MedicalClaimAssistant/.github/workflows/outpatient-claim-submit.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "vision"
+      ],
+      "limits": {
+        "daily_requests": 60,
+        "monthly_cost_usd": 2,
+        "max_tokens": 256
+      }
+    },
+    {
       "id": "gdei-assistant",
       "managed": false,
       "reason": "Production service on region-routed domestic vendors (Doubao, Qwen, DeepSeek); stays on its direct path until the Owner opts in (migrates last)."
