@@ -6,8 +6,9 @@ const capabilities=['text','vision','json','tools','stream'];
 const AUDITS=['flagship_audit','flagship_second','flagship_third'];// the most expensive models
 const validPrice=p=>Number.isFinite(p)&&p>=0;
 
-function validateHop(hop,required,vendors){
+function validateHop(hop,required,vendors,scenario){
   if(!hop||!Object.hasOwn(vendors,hop.vendor))bad('unknown vendor');
+  if(hop.vendor==='deepseek'&&scenario!=='summary')bad('deepseek is restricted to summary');
   if(!['openai','anthropic'].includes(vendors[hop.vendor]?.api))bad('unknown adapter');
   if(typeof hop.model!=='string'||!hop.model||!validPrice(hop.price_in)||!validPrice(hop.price_out))bad('invalid hop');
   if(hop.thinking!==undefined&&(!['disabled','between_tools'].includes(hop.thinking)||!(vendors[hop.vendor].api==='anthropic'||hop.vendor==='deepseek'&&hop.thinking==='disabled')))bad('invalid hop thinking');
@@ -25,8 +26,8 @@ function validateScenarios({scenarios,vendors}){
     const required=route?.capabilities;
     if(!Array.isArray(required)||!required.includes('text')||
       !required.every(c=>capabilities.includes(c)))bad('invalid scenario');
-    validateHop(route.primary,required,vendors);
-    if(route.fallback!==undefined)validateHop(route.fallback,required,vendors);
+    validateHop(route.primary,required,vendors,name);
+    if(route.fallback!==undefined)validateHop(route.fallback,required,vendors,name);
   }
 }
 

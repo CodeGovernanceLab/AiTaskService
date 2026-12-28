@@ -69,16 +69,16 @@ async function mintMachine(request,env,reg,{now,log}){
 async function authenticate(request,env,reg,identity,now){
   if(identity){
     const entry=byBinding(reg,identity.binding);
-    return entry?{entry,scope:entry.scenarios}:{res:err(403,'caller_not_registered')};
+    return entry?{entry,scope:entry.scenarios}:{error:'caller_not_registered',res:err(403,'caller_not_registered')};
   }
   const tok=bearer(request);
-  if(!tok)return {res:err(401,'invalid_token')};
+  if(!tok)return {error:'invalid_token',res:err(401,'invalid_token')};
   const claims=await verifyToken(tok,{keys:JSON.parse(env.GATEWAY_SIGNING_KEYS??'{}')},now());
-  if(!claims)return {res:err(401,'invalid_token')};
+  if(!claims)return {error:'invalid_token',res:err(401,'invalid_token')};
   const entry=activeCaller(reg,claims.sub);
-  if(!entry)return {res:err(403,'caller_not_registered')};
+  if(!entry)return {error:'caller_not_registered',res:err(403,'caller_not_registered')};
   const scope=effectiveScope(claims,entry);
-  return scope?{entry,scope}:{res:err(403,'policy_denied')};
+  return scope?{entry,scope}:{error:'policy_denied',res:err(403,'policy_denied')};
 }
 
 async function quota({entry,scope},{models,ledgerFor,now,log}){
@@ -207,7 +207,10 @@ async function chat(request,env,{entry,scope},deps){
   const effectiveRoute=models.scenarios[effectiveScenario];
   // A vendor that just refused our credential or quota is skipped for the cooldown, unless it is the only one left.
   const hops=hopsOf(effectiveRoute),down=await ledgerFor(UPSTREAM_STATE).upstream({now:now()});
-  const session=await conversationId(JSON.parse(env.GATEWAY_SIGNING_KEYS)[env.GATEWAY_ACTIVE_KID],entry.id,body.messages);
+  const needsSession=hops.some(h=>Boolean(models.vendors[h.vendor]?.session_header));
+  const session=needsSession
+    ?await conversationId(JSON.parse(env.GATEWAY_SIGNING_KEYS)[env.GATEWAY_ACTIVE_KID],entry.id,body.messages)
+    :null;
   const anyUp=hops.some(h=>!down[h.vendor]),attempts=[];
   let rateLimitedOnly=true;
   const failed=({error_type,kind,status,reason},hop)=>{
@@ -222,7 +225,7 @@ async function chat(request,env,{entry,scope},deps){
     const id=`${rid}:${i}`,reserved=micro(inTokens,outputTokens(body,hop),hop);
     const r=await ledger.reserve({id,scenario:effectiveScenario,cost:reserved,...caps(entry.limits),now:now()});
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
-    const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0};
+    const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0,...(downgradedFrom?{downgraded_from:downgradedFrom}:{})};
     if(body.stream){
       const result=await attemptStream({id,hop,body,env,ledger,reserved,fields,started,session},deps);
       if(result.response)return result.response;
@@ -256,7 +259,7 @@ export function createGateway(options){
       if(pathname!=='/v1/quota'&&pathname!=='/v1/chat/completions')return err(404,'not_found');
       if(m!==(pathname==='/v1/quota'?'GET':'POST'))return err(405,'method_not_allowed');
       const auth=await authenticate(request,env,reg,identity,deps.now);
-      if(auth.res){deps.log({event:'auth',status:auth.res.status,error_type:'invalid_token'});return auth.res;}
+      if(auth.res){deps.log({event:'auth',status:auth.res.status,error_type:auth.error});return auth.res;}
       return pathname==='/v1/quota'?quota(auth,deps):chat(request,env,auth,deps);
     },
     async exportUsage(month){

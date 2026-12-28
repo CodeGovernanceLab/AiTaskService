@@ -263,7 +263,7 @@ test('log: whitelist drops unknown and auth fields on every path',async()=>{
   const all=h.logs.join('\n');
   assert.ok(h.logs.length>=4);
   for(const secret of [jwt,'PROMPTTEXT','SECRETBODY','sometoken',ENV.ANTHROPIC_API_KEY,ENV.GEMINI_API_KEY,KEYS.k1])assert.ok(!all.includes(secret),secret);
-  for(const l of h.logs)for(const k of Object.keys(JSON.parse(l)))assert.ok(['ts','event','caller','scenario','scenarios','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','reason','latency_ms','fallback','request_id','month'].includes(k));
+  for(const l of h.logs)for(const k of Object.keys(JSON.parse(l)))assert.ok(['ts','event','caller','scenario','scenarios','vendor','model','tokens_in','tokens_out','cost_usd','status','error_type','reason','latency_ms','fallback','downgraded_from','request_id','month'].includes(k));
 });
 
 test('usage export: per-caller monthly record from the ledger',async()=>{
@@ -496,5 +496,53 @@ test('gateway: budget soft-downgrades quality_text to cheap_text when <=20% mont
   const data=await res.json();
   assert.equal(data.model,'cheap_text');
   assert.equal(data.gateway.downgraded_from,'quality_text');
+  const chatLog=JSON.parse(h.logs.at(-1));
+  assert.equal(chatLog.scenario,'cheap_text');
+  assert.equal(chatLog.downgraded_from,'quality_text');
+  assert.deepEqual(sanitize({downgraded_from:'quality_text',extra:'drop'}),{downgraded_from:'quality_text'});
+});
+
+test('registry: rejects deepseek on any scenario other than summary',async()=>{
+  for(const mutate of [
+    m=>{m.scenarios.cheap_text.primary={...m.scenarios.summary.primary};},
+    m=>{m.scenarios.cheap_text.fallback={...m.scenarios.summary.primary};},
+    m=>{m.scenarios.review.fallback={...m.scenarios.summary.primary};},
+  ]){
+    const models=clone(MODELS);
+    mutate(models);
+    await assert.rejects(loadRegistry({registry:REAL,schema:SCHEMA,models}),/deepseek is restricted to summary/);
+  }
+  await loadRegistry({registry:REAL,schema:SCHEMA,models:MODELS});
+});
+
+test('gateway: auth 403 logs actual error_type instead of invalid_token',async()=>{
+  const h=harness({fetchImpl:async()=>ok()});
+  assert.equal((await h.gw.fetch(chatReq(msg),ENV,{binding:'UNKNOWN_BINDING'})).status,403);
+  assert.deepEqual(JSON.parse(h.logs.at(-1)).error_type,'caller_not_registered');
+
+  const disabledReg=registryWith();
+  disabledReg.callers.find(c=>c.id==='weekly-fixer').enabled=false;
+  const hDisabled=harness({registryJson:disabledReg,fetchImpl:async()=>ok()});
+  const {token:disabledTok}=await signToken({sub:'weekly-fixer',scn:['review']},{keys:KEYS,activeKid:'k1'},T0);
+  assert.equal((await hDisabled.gw.fetch(chatReq({...msg,model:'review'},disabledTok),ENV)).status,403);
+  assert.equal(JSON.parse(hDisabled.logs.at(-1)).error_type,'caller_not_registered');
+
+  const {token:revokedTok}=await signToken({sub:'weekly-fixer',scn:['cheap_text']},{keys:KEYS,activeKid:'k1'},T0);
+  assert.equal((await h.gw.fetch(chatReq(msg,revokedTok),ENV)).status,403);
+  assert.equal(JSON.parse(h.logs.at(-1)).error_type,'policy_denied');
+
+  assert.equal((await h.gw.fetch(chatReq(msg,'bad.token'),ENV)).status,401);
+  assert.equal(JSON.parse(h.logs.at(-1)).error_type,'invalid_token');
+});
+
+test('gateway: skips conversationId when no scenario hop uses session_header',async()=>{
+  const reg=registryWith();
+  reg.callers[0].scenarios=['vision'];
+  const h=harness({registryJson:reg,fetchImpl:async()=>ok()});
+  const envWithoutSigningKeys={...ENV,GATEWAY_SIGNING_KEYS:undefined,GATEWAY_ACTIVE_KID:undefined};
+  const visionMessages=[{role:'user',content:[{type:'text',text:'describe'},{type:'image_url',image_url:{url:'data:image/png;base64,aGVsbG8='}}]}];
+  const res=await h.gw.fetch(chatReq({...msg,model:'vision',messages:visionMessages}),envWithoutSigningKeys,BINDING);
+  assert.equal(res.status,200);
+  assert.equal(h.calls[0].init.headers['x-opencode-session'],undefined);
 });
 
