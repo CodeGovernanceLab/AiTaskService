@@ -22,6 +22,7 @@ Central AI gateway: a Cloudflare Worker that authenticates callers, routes scena
 
 ```bash
 npm ci
+npm run build
 npm test
 ```
 

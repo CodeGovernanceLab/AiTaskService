@@ -13,8 +13,8 @@ run only for `error.type == "quota_exhausted"` (429). Fail on every other error,
 including `upstream_rate_limited` (503) and `upstream_unavailable` (502).
 Upstream errors list `attempts` (`vendor`, `model`, `kind`, `status`, and a fixed `reason` word) for each hop, without vendor messages.
 `max_tokens` limits the answer you expect; the gateway adds room for model thinking, which is billed as output.
-Reasoning models ignore `temperature`, and a forced `tool_choice` becomes an instruction to call the tool.
-The gateway handles fallback. Each successful response carries `gateway: {vendor, model, fallback}` naming the hop that answered. All scenarios share the caller's limits.
+Reasoning models ignore `temperature`. On Anthropic hops, a forced `tool_choice` (`required` or a named function) is rewritten to `auto` plus a system instruction to call the tool.
+The gateway handles fallback. Each successful response sets `x-gateway-vendor`, `x-gateway-model`, and `x-gateway-fallback` response headers, and non-streaming JSON responses also carry `gateway: {vendor, model, fallback}` (plus `downgraded_from` when budget soft-downgrade applies) naming the hop that answered. All scenarios share the caller's limits.
 
 ## Choosing a scenario
 
@@ -24,7 +24,7 @@ A scenario describes a kind of work, not an application, so several callers can 
 | Scenario | Use it for |
 |---|---|
 | `cheap_text` | short, frequent text work where cost matters most |
-| `summary` | short plain-language summaries and translations |
+| `summary` | short plain-language summaries and translations; the only scenario allowed to route to DeepSeek (with Anthropic fallback) |
 | `quality_text` | writing and reasoning that people read |
 | `vision` | reading images |
 | `review` | a second opinion from a vendor other than OpenAI |
@@ -52,7 +52,7 @@ jobs:
     env:
       AI_GATEWAY_URL: ${{ vars.AI_GATEWAY_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@<sha>
       - uses: CodeGovernanceLab/AiTaskService/.github/actions/gateway-token@<sha>
       - run: python -m pip install openai
       - run: python check.py
@@ -60,6 +60,35 @@ jobs:
 
 Same-account Workers use their own registered Service Binding entrypoint
 and call `env.AI_GATEWAY.fetch(request)` without a bearer token.
+
+## Machine secret authentication (`POST /v1/token/machine`)
+
+Non-GitHub hosts registered with `auth.type: "machine_secret"` exchange their
+provisioned secret for a short-lived signed gateway token (1-hour TTL):
+
+- Send `POST ${AI_GATEWAY_URL}/v1/token/machine` with `x-caller-id: <caller-id>`
+  and `Authorization: Bearer <secret>`.
+- The configured Worker secret (`auth.secret_env`) must be at least 32 characters
+  and is compared in constant time.
+- Returns `200` with `{token, expires_at}`. Use `token` as the bearer key on
+  `/v1/chat/completions` and `/v1/quota`.
+
+## Quota preflight (`GET /v1/quota`)
+
+Call `GET ${AI_GATEWAY_URL}/v1/quota` with a gateway bearer token (or via a
+Service Binding) to check remaining budget and upstream health without making a
+vendor request. The response returns `caller`, `scenarios`,
+`daily_requests_remaining`, `monthly_budget_remaining_usd`,
+`upstream: {usable, by_scenario, degraded_vendors}`, and `sufficient`.
+
+## Budget soft-downgrade (`quality_text` -> `cheap_text`)
+
+When a caller requests `quality_text`, is also authorized for `cheap_text`, has
+`monthly_cost_usd > 0`, and sends no `image_url` parts, the gateway automatically
+routes to `cheap_text` once remaining monthly budget drops to `<= 20%` (80% or
+more spent, while still `> 0`). The JSON response sets `model: "cheap_text"` and
+`gateway.downgraded_from: "quality_text"`, and the structured log records
+`downgraded_from`.
 
 ## Python (check.py)
 
