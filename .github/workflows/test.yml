@@ -17,7 +17,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Scan added commits for secrets and account numbers
+      - name: Scan added commits
         uses: CodeGovernanceLab/PrGovernance/pr-governance@58e5998aa93c82c245721cdf3b0bc9d6c416d816 # v3.13.0
         with:
           mode: scan
