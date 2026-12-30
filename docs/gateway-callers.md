@@ -81,6 +81,14 @@ vendor request. The response returns `caller`, `scenarios`,
 `daily_requests_remaining`, `monthly_budget_remaining_usd`,
 `upstream: {usable, by_scenario, degraded_vendors}`, and `sufficient`.
 
+## Weekly usage (`GET /v1/usage`)
+
+Returns the cost of the last seven full UTC days: `from`, `to`, `total_usd`,
+`previous_total_usd` (the seven days before) and per caller `requests`, `cost_usd` and
+`previous_cost_usd`. Only a caller registered with `"usage_report": true` may read it.
+A caller that only reads usage gets `monthly_cost_usd: 0`, so it cannot call a model.
+Days before this ledger version count as zero.
+
 ## Budget soft-downgrade (`quality_text` -> `cheap_text`)
 
 When a caller requests `quality_text`, is also authorized for `cheap_text`, has

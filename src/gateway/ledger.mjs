@@ -6,7 +6,9 @@ export const OUTAGE_COOLDOWN_MS=2*60*1000;
 export const isOutage=status=>[502,503,504,529].includes(status);
 const cooldown=status=>isOutage(status)?OUTAGE_COOLDOWN_MS:COOLDOWN_MS;
 const DAY_MS=86400000;
-const fresh=()=>({day:'',requests:0,month:'',cost:0,monthRequests:0,scenarios:{},history:{},open:{},up:{}});
+const KEEP_DAYS=15;// today and two full weeks
+const dayOf=ms=>new Date(ms).toISOString().slice(0,10);
+const fresh=()=>({day:'',requests:0,month:'',cost:0,monthRequests:0,scenarios:{},history:{},days:{},open:{},up:{}});
 export class Ledger{
   #tail=Promise.resolve();
   constructor(storage){this.storage=storage;}
@@ -36,7 +38,11 @@ export class Ledger{
     s.scenarios??={};
     const usage=s.scenarios[scenario]??={cost:0,requests:0};
     usage.cost+=cost;usage.requests+=n;
-    s.open[id]={scenario,c:cost,m:s.month,t:now};
+    s.days??={};
+    for(const day of Object.keys(s.days))if(day<=dayOf(now-KEEP_DAYS*DAY_MS))delete s.days[day];
+    const daily=s.days[s.day]??={cost:0,requests:0};
+    daily.cost+=cost;daily.requests+=n;
+    s.open[id]={scenario,c:cost,m:s.month,d:s.day,t:now};
     await this.#save(s);return {ok:true};
   }
   // actual=null means usage unknown: the reservation stays charged.
@@ -45,6 +51,8 @@ export class Ledger{
     const s=await this.#load(now),r=s.open[id];
     if(!r)return;
     delete s.open[id];
+    const daily=s.days?.[r.d];
+    if(actual!=null&&daily)daily.cost=Math.max(0,daily.cost+actual-r.c);
     if(actual!=null&&r.m===s.month){
       s.cost=Math.max(0,s.cost+actual-r.c);
       const usage=s.scenarios[r.scenario];
@@ -66,6 +74,17 @@ export class Ledger{
       scenarios[name]={requests:u.requests,cost_usd:u.cost/1e6};
     }
     return {month,requests:m?.requests??0,cost_usd:(m?.cost??0)/1e6,scenarios};
+  }
+  // The seven full days before today, and the seven before those.
+  exportWeek(n){return this.#run(()=>this.#exportWeek(n));}
+  async #exportWeek(now=Date.now()){
+    const s=await this.#load(now);
+    const sum=(from,key)=>{
+      let total=0;
+      for(let i=from;i<from+7;i++)total+=s.days?.[dayOf(now-i*DAY_MS)]?.[key]??0;
+      return total;
+    };
+    return {requests:sum(1,'requests'),cost_usd:sum(1,'cost')/1e6,previous_cost_usd:sum(8,'cost')/1e6};
   }
   // Upstream health (shared instance): the last refusal or outage of a vendor within its cooldown.
   noteUpstream(a){return this.#run(()=>this.#noteUpstream(a));}

@@ -30,6 +30,7 @@
               "purpose": {"type": "string", "minLength": 10},
               "owner": {"type": "string", "minLength": 1},
               "enabled": {"type": "boolean"},
+              "usage_report": {"const": true},
               "auth": {
                 "oneOf": [
                   {
