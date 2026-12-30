@@ -132,6 +132,25 @@
       }
     },
     {
+      "id": "photocull",
+      "managed": true,
+      "purpose": "PhotoCull photo selection and captions",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "machine_secret",
+        "secret_env": "PHOTOCULL_GATEWAY_SECRET"
+      },
+      "scenarios": [
+        "vision"
+      ],
+      "limits": {
+        "daily_requests": 200,
+        "monthly_cost_usd": 5,
+        "max_tokens": 4096
+      }
+    },
+    {
       "id": "gdei-assistant",
       "managed": false,
       "reason": "Production service on region-routed domestic vendors (Doubao, Qwen, DeepSeek); stays on its direct path until the Owner opts in (migrates last)."

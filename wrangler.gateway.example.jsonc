@@ -9,7 +9,7 @@
   "vars": {"GATEWAY_AUDIENCE": "ai-gateway", "GATEWAY_ACTIVE_KID": "CONFIGURE_KID"},
   // Worker secrets (set out of band, never in this file): GATEWAY_SIGNING_KEYS (JSON kid->secret),
   // ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENCODE_API_KEY, DEEPSEEK_API_KEY,
-  // LEGAL_ADVISOR_GATEWAY_SECRET.
+  // LEGAL_ADVISOR_GATEWAY_SECRET, PHOTOCULL_GATEWAY_SECRET.
   "durable_objects": {"bindings": [{"name": "GATEWAY_LEDGER", "class_name": "GatewayLedger"}]},
   "migrations": [{"tag": "gateway-v1", "new_sqlite_classes": ["GatewayLedger"]}]
   // Caller side: a Worker binds the QslTelegramAssistant entrypoint, e.g.
