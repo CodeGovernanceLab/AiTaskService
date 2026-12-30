@@ -37,7 +37,7 @@ test('vision: Gemini preserves parts and Anthropic fallback preserves ordered im
   assert.equal(logs.at(-1).fallback,true);
   assert.ok(!h.logs.join('').includes('aGVsbG8='));
   const u=await h.gw.exportUsage('2026-12');
-  assert.deepEqual(u.callers[0].scenarios.vision,{requests:2,cost_usd:44/1e6});
+  assert.deepEqual(u.callers[0].scenarios.vision,{requests:1,cost_usd:44/1e6});
 });
 
 test('vision: invalid images and non-vision requests fail before reservation',async()=>{
@@ -284,7 +284,7 @@ test('stream: coding_agent fails over to gemini SSE when opencode_go returns 402
   assert.ok(text.includes('"content":"ok"'));
   const u=await h.gw.exportUsage('2026-12');
   const {price_in,price_out}=withCodingFallback().scenarios.coding_agent.fallback;
-  assert.deepEqual(u.callers[0].scenarios.coding_agent,{requests:2,cost_usd:(100*price_in+20*price_out)/1e6});
+  assert.deepEqual(u.callers[0].scenarios.coding_agent,{requests:1,cost_usd:(100*price_in+20*price_out)/1e6});
   const down=await h.ledgerFor(UPSTREAM_STATE).upstream({now:T0});
   assert.ok(down.opencode_go);
 });

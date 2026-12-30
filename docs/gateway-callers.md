@@ -14,7 +14,7 @@ including `upstream_rate_limited` (503) and `upstream_unavailable` (502).
 Upstream errors list `attempts` (`vendor`, `model`, `kind`, `status`, and a fixed `reason` word) for each hop, without vendor messages.
 `max_tokens` limits the answer you expect; the gateway adds room for model thinking, which is billed as output.
 Reasoning models ignore `temperature`. On Anthropic hops, a forced `tool_choice` (`required` or a named function) is rewritten to `auto` plus a system instruction to call the tool.
-The gateway handles fallback. Each successful response sets `x-gateway-vendor`, `x-gateway-model`, and `x-gateway-fallback` response headers, and non-streaming JSON responses also carry `gateway: {vendor, model, fallback}` (plus `downgraded_from` when budget soft-downgrade applies) naming the hop that answered. All scenarios share the caller's limits.
+The gateway handles fallback; a request with a fallback counts once against `daily_requests`. A vendor that refused a credential or quota (401, 402, 429) is skipped for 15 minutes, one that is down (502, 503, 504, 529) for two; the only vendor of a scenario is still tried. Each successful response sets `x-gateway-vendor`, `x-gateway-model`, and `x-gateway-fallback` response headers, and non-streaming JSON responses also carry `gateway: {vendor, model, fallback}` (plus `downgraded_from` when budget soft-downgrade applies) naming the hop that answered. All scenarios share the caller's limits.
 
 ## Choosing a scenario
 
