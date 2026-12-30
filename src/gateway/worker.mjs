@@ -14,6 +14,7 @@ export class GatewayLedger extends DurableObject{
   settle(a){return this.ledger.settle(a);}
   remaining(a){return this.ledger.remaining(a);}
   exportMonth(m,n){return this.ledger.exportMonth(m,n);}
+  exportWeek(n){return this.ledger.exportWeek(n);}
   noteUpstream(a){return this.ledger.noteUpstream(a);}
   upstream(a){return this.ledger.upstream(a);}
 }

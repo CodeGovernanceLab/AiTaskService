@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check:gateway-models": "node scripts/check-gateway-models.mjs",
-    "test": "node --test test/check-gateway-models.mjs test/gateway.mjs test/gateway-scenarios.mjs"
+    "test": "node --test test/check-gateway-models.mjs test/gateway.mjs test/gateway-scenarios.mjs test/gateway-usage.mjs"
   },
   "dependencies": {
     "@hyperjump/browser": "1.6.0",

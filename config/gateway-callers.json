@@ -112,6 +112,29 @@
       }
     },
     {
+      "id": "agentops-weekly-report",
+      "managed": true,
+      "purpose": "Weekly report: reads the AI cost per caller, calls no model",
+      "owner": "owner",
+      "enabled": true,
+      "usage_report": true,
+      "auth": {
+        "type": "github_oidc",
+        "repository_id": 1482719881,
+        "ref": "refs/heads/main",
+        "workflow_claim": "workflow_ref",
+        "workflow": "CodeGovernanceLab/AgentOps/.github/workflows/weekly-report.yml@refs/heads/main"
+      },
+      "scenarios": [
+        "summary"
+      ],
+      "limits": {
+        "daily_requests": 1,
+        "monthly_cost_usd": 0,
+        "max_tokens": 1
+      }
+    },
+    {
       "id": "legal-advisor-assistant",
       "managed": true,
       "purpose": "LegalAdvisorAssistant mac-mini CAPTCHA/vision and text routing",

@@ -100,6 +100,19 @@ async function quota({entry,scope},{models,ledgerFor,now,log}){
   });
 }
 
+// Cost per caller for the weekly report. Only a caller registered with `usage_report` may read it.
+async function weeklyUsage({entry},reg,{ledgerFor,now,log}){
+  if(entry.usage_report!==true){
+    log({event:'usage',caller:entry.id,status:403,error_type:'policy_denied'});
+    return err(403,'policy_denied');
+  }
+  const at=now(),day=i=>new Date(at-i*86400000).toISOString().slice(0,10),callers=[];
+  for(const c of reg.all.filter(c=>c.managed))callers.push({caller:c.id,...await ledgerFor(c.id).exportWeek(at)});
+  const total=key=>callers.reduce((sum,c)=>sum+c[key],0);
+  log({event:'usage',caller:entry.id,status:200});
+  return reply(200,{from:day(7),to:day(1),total_usd:total('cost_usd'),previous_total_usd:total('previous_cost_usd'),callers});
+}
+
 async function attempt({id,hop,body,env,ledger,reserved,fields,session},{ledgerFor,models,fetchImpl,log,now}){
   const upstream=ledgerFor(UPSTREAM_STATE);
   let out;
@@ -259,10 +272,12 @@ export function createGateway(options){
       const {pathname}=new URL(request.url),m=request.method;
       if(pathname==='/v1/token')return m==='POST'&&!identity?mint(request,env,reg,deps):err(405,'method_not_allowed');
       if(pathname==='/v1/token/machine')return m==='POST'&&!identity?mintMachine(request,env,reg,deps):err(405,'method_not_allowed');
-      if(pathname!=='/v1/quota'&&pathname!=='/v1/chat/completions')return err(404,'not_found');
-      if(m!==(pathname==='/v1/quota'?'GET':'POST'))return err(405,'method_not_allowed');
+      const method={'/v1/quota':'GET','/v1/usage':'GET','/v1/chat/completions':'POST'}[pathname];
+      if(!method)return err(404,'not_found');
+      if(m!==method)return err(405,'method_not_allowed');
       const auth=await authenticate(request,env,reg,identity,deps.now);
       if(auth.res){deps.log({event:'auth',status:auth.res.status,error_type:auth.error});return auth.res;}
+      if(pathname==='/v1/usage')return weeklyUsage(auth,reg,deps);
       return pathname==='/v1/quota'?quota(auth,deps):chat(request,env,auth,deps);
     },
     async exportUsage(month){
