@@ -15,7 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Scan added commits
+        uses: CodeGovernanceLab/PrGovernance/pr-governance@58e5998aa93c82c245721cdf3b0bc9d6c416d816 # v3.13.0
+        with:
+          mode: scan
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
