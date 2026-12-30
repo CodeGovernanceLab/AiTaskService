@@ -1,4 +1,5 @@
 import {activeCaller,byBinding,loadRegistry} from './registry.mjs';
+import {isOutage} from './ledger.mjs';
 import {effectiveScope,signToken,verifyToken} from './token.mjs';
 import {authorizeOidc,verifyGithubOidc} from './oidc.mjs';
 import {logEvent} from './log.mjs';
@@ -84,9 +85,10 @@ async function authenticate(request,env,reg,identity,now){
 async function quota({entry,scope},{models,ledgerFor,now,log}){
   const rem=await ledgerFor(entry.id).remaining({...caps(entry.limits),now:now()});
   const down=await ledgerFor(UPSTREAM_STATE).upstream({now:now()});
+  // A run must not be skipped for an outage of two minutes, so only refusals make a scenario unusable.
   const byScenario={};
   for(const name of scope){
-    byScenario[name]=hopsOf(models.scenarios[name]).some(h=>!down[h.vendor]);
+    byScenario[name]=hopsOf(models.scenarios[name]).some(h=>!down[h.vendor]||isOutage(down[h.vendor].status));
   }
   const usable=Object.values(byScenario).some(Boolean);
   log({event:'quota',caller:entry.id,scenarios:scope.join(','),status:200});
@@ -107,7 +109,7 @@ async function attempt({id,hop,body,env,ledger,reserved,fields,session},{ledgerF
     const kind=e instanceof UpstreamError?e.kind:'unknown_usage';
     const actual=e?.usage?micro(e.usage.tokens_in,e.usage.tokens_out,hop):kind==='unknown_usage'?null:0;
     await ledger.settle({id,actual,now:now()});
-    if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
+    if([401,402,429].includes(e.status)||isOutage(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
     const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
     const reason=e.reason||undefined;
     log({...fields,status:e.status??0,error_type,reason});
@@ -129,7 +131,7 @@ async function attemptStream({id,hop,body,env,ledger,reserved,fields,started,ses
     const kind=e instanceof UpstreamError?e.kind:'unknown_usage';
     const actual=kind==='unknown_usage'?null:0;
     await ledger.settle({id,actual,now:now()});
-    if([401,402,429].includes(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
+    if([401,402,429].includes(e.status)||isOutage(e.status))await upstream.noteUpstream({vendor:hop.vendor,status:e.status,now:now()});
     const error_type=kind==='rate_limited'?'upstream_rate_limited':'upstream_unavailable';
     const reason=e.reason||undefined;
     log({...fields,status:e.status??0,error_type,reason});
@@ -205,14 +207,14 @@ async function chat(request,env,{entry,scope},deps){
     }
   }
   const effectiveRoute=models.scenarios[effectiveScenario];
-  // A vendor that just refused our credential or quota is skipped for the cooldown, unless it is the only one left.
+  // A vendor that just refused our credential or quota, or was down, is skipped for the cooldown, unless it is the only one left.
   const hops=hopsOf(effectiveRoute),down=await ledgerFor(UPSTREAM_STATE).upstream({now:now()});
   const needsSession=hops.some(h=>Boolean(models.vendors[h.vendor]?.session_header));
   const session=needsSession
     ?await conversationId(JSON.parse(env.GATEWAY_SIGNING_KEYS)[env.GATEWAY_ACTIVE_KID],entry.id,body.messages)
     :null;
   const anyUp=hops.some(h=>!down[h.vendor]),attempts=[];
-  let rateLimitedOnly=true;
+  let rateLimitedOnly=true,counted=false;
   const failed=({error_type,kind,status,reason},hop)=>{
     if(error_type!=='upstream_rate_limited')rateLimitedOnly=false;
     attempts.push({vendor:hop.vendor,model:hop.model,kind,status,...(reason?{reason}:{})});
@@ -223,8 +225,9 @@ async function chat(request,env,{entry,scope},deps){
       continue;
     }
     const id=`${rid}:${i}`,reserved=micro(inTokens,outputTokens(body,hop),hop);
-    const r=await ledger.reserve({id,scenario:effectiveScenario,cost:reserved,...caps(entry.limits),now:now()});
+    const r=await ledger.reserve({id,scenario:effectiveScenario,cost:reserved,counted,...caps(entry.limits),now:now()});
     if(!r.ok)return fail(429,'quota_exhausted',{scope:r.scope});
+    counted=true;
     const fields={...base,scenario:effectiveScenario,vendor:hop.vendor,model:hop.model,fallback:i>0,...(downgradedFrom?{downgraded_from:downgradedFrom}:{})};
     if(body.stream){
       const result=await attemptStream({id,hop,body,env,ledger,reserved,fields,started,session},deps);

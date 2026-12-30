@@ -1,6 +1,10 @@
 // Authoritative quota ledger. Pure logic over a get/put storage so it runs in a Durable Object
 // (single-threaded, so each method is atomic) and in tests. Costs are integer micro-USD.
 export const COOLDOWN_MS=15*60*1000;
+// A passing outage (502, 503, 504, 529) ends sooner than a refused credential or quota.
+export const OUTAGE_COOLDOWN_MS=2*60*1000;
+export const isOutage=status=>[502,503,504,529].includes(status);
+const cooldown=status=>isOutage(status)?OUTAGE_COOLDOWN_MS:COOLDOWN_MS;
 const DAY_MS=86400000;
 const fresh=()=>({day:'',requests:0,month:'',cost:0,monthRequests:0,scenarios:{},history:{},open:{},up:{}});
 export class Ledger{
@@ -19,17 +23,19 @@ export class Ledger{
     return s;
   }
   async #save(s){await this.storage.put('s',s);}
-  // Atomically count the request and reserve the max cost BEFORE an upstream call (each attempt).
+  // Atomically reserve the max cost BEFORE each upstream call. A request counts once: its
+  // fallback attempt passes `counted` and only reserves cost.
   reserve(a){return this.#run(()=>this.#reserve(a));}
-  async #reserve({id,scenario,cost,dailyCap,monthlyCapMicro,now=Date.now()}){
+  async #reserve({id,scenario,cost,counted=false,dailyCap,monthlyCapMicro,now=Date.now()}){
     const s=await this.#load(now);
-    if(s.requests+1>dailyCap)return {ok:false,scope:'daily_requests'};
+    const n=counted?0:1;
+    if(n&&s.requests+1>dailyCap)return {ok:false,scope:'daily_requests'};
     if(s.cost+cost>monthlyCapMicro)return {ok:false,scope:'monthly_cost'};
-    s.requests+=1;s.monthRequests+=1;s.cost+=cost;
+    s.requests+=n;s.monthRequests+=n;s.cost+=cost;
     for(const [k,r] of Object.entries(s.open))if(now-r.t>DAY_MS)delete s.open[k];// stale: stays charged
     s.scenarios??={};
     const usage=s.scenarios[scenario]??={cost:0,requests:0};
-    usage.cost+=cost;usage.requests++;
+    usage.cost+=cost;usage.requests+=n;
     s.open[id]={scenario,c:cost,m:s.month,t:now};
     await this.#save(s);return {ok:true};
   }
@@ -61,7 +67,7 @@ export class Ledger{
     }
     return {month,requests:m?.requests??0,cost_usd:(m?.cost??0)/1e6,scenarios};
   }
-  // Upstream credential health (shared instance): last vendor 401/402/429 within the cooldown.
+  // Upstream health (shared instance): the last refusal or outage of a vendor within its cooldown.
   noteUpstream(a){return this.#run(()=>this.#noteUpstream(a));}
   async #noteUpstream({vendor,status,ok,now=Date.now()}){
     const s=await this.#load(now);
@@ -71,7 +77,10 @@ export class Ledger{
   upstream(a={}){return this.#run(()=>this.#upstream(a));}
   async #upstream({now=Date.now()}){
     const s=await this.#load(now),out={};
-    for(const [v,u] of Object.entries(s.up))if(now-u.at<COOLDOWN_MS)out[v]={status:u.status,retry_after:new Date(u.at+COOLDOWN_MS).toISOString()};
+    for(const [v,u] of Object.entries(s.up)){
+      const until=u.at+cooldown(u.status);
+      if(now<until)out[v]={status:u.status,retry_after:new Date(until).toISOString()};
+    }
     return out;
   }
 }

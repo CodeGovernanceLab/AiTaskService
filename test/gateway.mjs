@@ -143,9 +143,9 @@ test('quota: monthly cost cap reserves max cost, settles to actual, unknown usag
   assert.equal(past.cost_usd,0.0007);
   assert.deepEqual(past.scenarios,{review:{requests:2,cost_usd:0.0007}});
 });
-test('gateway: quota_exhausted is typed and distinct; fallback attempt reserves again',async()=>{
-  // daily cap 2: primary fails (500), fallback reserves the 2nd request and succeeds
-  const r=registryWith();r.callers[0].limits.daily_requests=2;
+test('gateway: quota_exhausted is typed and distinct; a fallback attempt is not a second request',async()=>{
+  // daily cap 1: primary fails (500), the fallback still answers
+  const r=registryWith();r.callers[0].limits.daily_requests=1;
   let n=0;
   const h=harness({registryJson:r,fetchImpl:async()=>(++n===1?new Response('x',{status:500}):ok())});
   const a=await h.gw.fetch(chatReq(msg),ENV,BINDING);assert.equal(a.status,200);
@@ -157,11 +157,10 @@ test('gateway: quota_exhausted is typed and distinct; fallback attempt reserves 
   assert.equal(b.status,429);
   assert.deepEqual((await b.json()).error,{type:'quota_exhausted',scope:'daily_requests'});
   assert.equal(h.calls.length,2);
-  // cap 1: primary 500, fallback blocked by quota -> quota_exhausted (not upstream error)
-  const r1=registryWith();r1.callers[0].limits.daily_requests=1;
-  const h1=harness({registryJson:r1,fetchImpl:async()=>new Response('x',{status:500})});
-  const c=await h1.gw.fetch(chatReq(msg),ENV,BINDING);
-  assert.equal(c.status,429);assert.equal(h1.calls.length,1);
+  // the fallback still needs budget: nothing is left for the second hop
+  const l=new Ledger(memStorage());
+  assert.equal((await l.reserve({id:'a',scenario:'x',cost:9,dailyCap:1,monthlyCapMicro:10,now:T0})).ok,true);
+  assert.deepEqual(await l.reserve({id:'b',scenario:'x',cost:9,counted:true,dailyCap:1,monthlyCapMicro:10,now:T0}),{ok:false,scope:'monthly_cost'});
 });
 test('gateway: monthly cap blocks before any upstream call',async()=>{
   const r=registryWith();r.callers[0].limits.monthly_cost_usd=0.000001;
@@ -179,7 +178,7 @@ test('gateway: upstream errors are not quota errors; usage-unknown timeout charg
   assert.equal(res2.status,502);assert.equal((await res2.json()).error.type,'upstream_unavailable');
   const q=await h2.ledgerFor('qsl-telegram-assistant').remaining({dailyCap:200,monthlyCapMicro:3e6,now:T0});
   assert.ok(q.monthly_micro<3e6);// reservation stayed charged for both attempts
-  assert.equal(q.daily_requests,198);
+  assert.equal(q.daily_requests,199);
   const h3=harness({fetchImpl:async()=>new Response('vendor body',{status:500})});// error response settles to zero
   const failed=await h3.gw.fetch(chatReq(msg),ENV,BINDING);
   // Per-hop status codes only; the vendor body never reaches the caller.
@@ -271,8 +270,8 @@ test('usage export: per-caller monthly record from the ledger',async()=>{
   await h.gw.fetch(chatReq(msg),ENV,BINDING);
   const u=await h.gw.exportUsage('2026-12');
   const row=u.callers.find(c=>c.caller==='qsl-telegram-assistant'),{price_in,price_out}=MODELS.scenarios.cheap_text.fallback;
-  assert.equal(row.requests,2);assert.equal(row.cost_usd,(1000*price_in+1000*price_out)/1e6);
-  assert.deepEqual(row.scenarios,{cheap_text:{requests:2,cost_usd:row.cost_usd}});
+  assert.equal(row.requests,1);assert.equal(row.cost_usd,(1000*price_in+1000*price_out)/1e6);
+  assert.deepEqual(row.scenarios,{cheap_text:{requests:1,cost_usd:row.cost_usd}});
   assert.ok(!u.callers.some(c=>c.caller==='gdei-assistant'));
 });
 
@@ -377,6 +376,21 @@ test('gateway: a vendor out of quota is skipped during the cooldown, then tried 
   t+=16*60*1000;
   await h.gw.fetch(chatReq(msg),ENV,BINDING);
   assert.deepEqual(hosts().slice(3),['api','generativelanguage']);
+});
+
+test('gateway: a vendor that is down is skipped for two minutes; preflight stays sufficient',async()=>{
+  for(const status of [502,503,504,529]){
+    let t=T0;
+    const h=harness({now:()=>t,fetchImpl:async url=>url.includes('anthropic')?new Response('{}',{status}):ok()});
+    for(let i=0;i<2;i++)assert.equal((await h.gw.fetch(chatReq(msg),ENV,BINDING)).status,200);
+    assert.equal(h.calls.filter(c=>c.url.includes('anthropic')).length,1);
+    await h.ledgerFor(UPSTREAM_STATE).noteUpstream({vendor:'gemini',status,now:t});// every vendor of cheap_text is down
+    const q=await (await h.gw.fetch(new Request('https://gw.test/v1/quota'),ENV,BINDING)).json();
+    assert.equal(q.sufficient,true);assert.deepEqual(q.upstream.degraded_vendors,['anthropic','gemini']);
+    t+=2*60*1000;
+    await h.gw.fetch(chatReq(msg),ENV,BINDING);
+    assert.equal(h.calls.filter(c=>c.url.includes('anthropic')).length,2);
+  }
 });
 
 test('registry: validate both hops, even on unused scenarios',async()=>{
