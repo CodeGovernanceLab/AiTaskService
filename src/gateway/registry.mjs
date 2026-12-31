@@ -9,6 +9,8 @@ const validPrice=p=>Number.isFinite(p)&&p>=0;
 function validateHop(hop,required,vendors,scenario){
   if(!hop||!Object.hasOwn(vendors,hop.vendor))bad('unknown vendor');
   if(hop.vendor==='deepseek'&&scenario!=='summary')bad('deepseek is restricted to summary');
+  // Google may use free-tier input, so nothing but a cropped CAPTCHA goes there.
+  if(hop.vendor==='gemini_free'&&scenario!=='captcha')bad('gemini_free is restricted to captcha');
   if(!['openai','anthropic'].includes(vendors[hop.vendor]?.api))bad('unknown adapter');
   if(typeof hop.model!=='string'||!hop.model||!validPrice(hop.price_in)||!validPrice(hop.price_out))bad('invalid hop');
   if(hop.thinking!==undefined&&(!['disabled','between_tools'].includes(hop.thinking)||!(vendors[hop.vendor].api==='anthropic'||hop.vendor==='deepseek'&&hop.thinking==='disabled')))bad('invalid hop thinking');

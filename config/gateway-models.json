@@ -17,6 +17,11 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "key_env": "GEMINI_API_KEY"
     },
+    "gemini_free": {
+      "api": "openai",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "key_env": "GEMINI_FREE_API_KEY"
+    },
     "opencode_go": {
       "api": "openai",
       "base_url": "https://opencode.ai/inference/go/openai/v1",
@@ -174,6 +179,25 @@
         "effort": "medium",
         "thinking_tokens": 8192,
         "timeout_ms": 85000,
+        "capabilities": ["text", "vision", "json", "tools"]
+      }
+    },
+    "captcha": {
+      "capabilities": ["text", "vision", "json"],
+      "primary": {
+        "vendor": "gemini_free",
+        "model": "gemini-3.5-flash-lite",
+        "price_in": 0,
+        "price_out": 0,
+        "timeout_ms": 20000,
+        "capabilities": ["text", "vision", "json", "tools"]
+      },
+      "fallback": {
+        "vendor": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "price_in": 0.3,
+        "price_out": 2.5,
+        "timeout_ms": 20000,
         "capabilities": ["text", "vision", "json", "tools"]
       }
     },
