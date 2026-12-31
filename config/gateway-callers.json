@@ -155,6 +155,26 @@
       }
     },
     {
+      "id": "agentops-router",
+      "managed": true,
+      "purpose": "Webhook router: warns when a caller has used most of its month, calls no model",
+      "owner": "owner",
+      "enabled": true,
+      "usage_report": true,
+      "auth": {
+        "type": "service_binding",
+        "binding": "AGENTOPS_ROUTER"
+      },
+      "scenarios": [
+        "summary"
+      ],
+      "limits": {
+        "daily_requests": 1,
+        "monthly_cost_usd": 0,
+        "max_tokens": 1
+      }
+    },
+    {
       "id": "legal-advisor-assistant",
       "managed": true,
       "purpose": "LegalAdvisorAssistant mac-mini CAPTCHA/vision and text routing",

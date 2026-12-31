@@ -75,7 +75,7 @@ export class Ledger{
     }
     return {month,requests:m?.requests??0,cost_usd:(m?.cost??0)/1e6,scenarios};
   }
-  // The seven full days before today, and the seven before those.
+  // The seven full days before today, the seven before those, and this month so far.
   exportWeek(n){return this.#run(()=>this.#exportWeek(n));}
   async #exportWeek(now=Date.now()){
     const s=await this.#load(now);
@@ -84,7 +84,7 @@ export class Ledger{
       for(let i=from;i<from+7;i++)total+=s.days?.[dayOf(now-i*DAY_MS)]?.[key]??0;
       return total;
     };
-    return {requests:sum(1,'requests'),cost_usd:sum(1,'cost')/1e6,previous_cost_usd:sum(8,'cost')/1e6};
+    return {requests:sum(1,'requests'),cost_usd:sum(1,'cost')/1e6,previous_cost_usd:sum(8,'cost')/1e6,month_cost_usd:s.cost/1e6};
   }
   // Upstream health (shared instance): the last refusal or outage of a vendor within its cooldown.
   noteUpstream(a){return this.#run(()=>this.#noteUpstream(a));}
