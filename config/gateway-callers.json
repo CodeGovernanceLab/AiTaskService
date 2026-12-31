@@ -22,6 +22,26 @@
       }
     },
     {
+      "id": "qsl-telegram-console",
+      "managed": true,
+      "purpose": "QSL Telegram read-only AI assistant from another Cloudflare account; replaces qsl-telegram-assistant",
+      "owner": "owner",
+      "enabled": true,
+      "auth": {
+        "type": "machine_secret",
+        "secret_env": "QSL_TELEGRAM_GATEWAY_SECRET"
+      },
+      "scenarios": [
+        "cheap_text",
+        "quality_text"
+      ],
+      "limits": {
+        "daily_requests": 200,
+        "monthly_cost_usd": 3,
+        "max_tokens": 2048
+      }
+    },
+    {
       "id": "photostory-processor",
       "managed": true,
       "purpose": "PhotoStory photo review and story drafting",
