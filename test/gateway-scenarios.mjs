@@ -182,6 +182,21 @@ const withCodingFallback=()=>{
   return models;
 };
 
+test('transcript_index: only its own vendor sees the text, also when it is down',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['transcript_index'];
+  const env={...ENV,SILICONFLOW_API_KEY:'sk-synthetic'};
+  const ask=h=>h.gw.fetch(chatReq({...msg,model:'transcript_index',response_format:{type:'json_object'}}),env,BINDING);
+  const up=harness({registryJson,fetchImpl:async()=>ok()});
+  assert.equal((await ask(up)).status,200);
+  assert.equal(up.calls[0].url,'https://api.siliconflow.cn/v1/chat/completions');
+  assert.equal(sent(up).model,'Qwen/Qwen2.5-7B-Instruct');
+  assert.deepEqual(sent(up).response_format,{type:'json_object'});
+  const down=harness({registryJson,fetchImpl:async()=>new Response('',{status:503})});
+  assert.ok((await ask(down)).status>=500);
+  assert.ok(down.calls.every(c=>new URL(c.url).hostname==='api.siliconflow.cn'));
+});
+
 test('coding_agent: an exhausted subscription is reported as rate limited and costs nothing elsewhere',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];

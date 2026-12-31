@@ -1,6 +1,6 @@
 # AiTaskService
 
-集中式 AI 网关：一个 Cloudflare Worker，每家供应商只保存一份密钥，并按场景（`cheap_text`、`summary`、`vision`、`quality_text`、`review`、`flagship_audit`、`flagship_second`、`flagship_third`、`coding_agent`）转发 OpenAI 兼容的对话请求。
+集中式 AI 网关：一个 Cloudflare Worker，每家供应商只保存一份密钥，并按场景（`cheap_text`、`summary`、`vision`、`quality_text`、`review`、`flagship_audit`、`flagship_second`、`flagship_third`、`transcript_index`、`coding_agent`）转发 OpenAI 兼容的对话请求。
 
 - **调用方**使用 GitHub Actions OIDC（通过 `.github/actions/gateway-token`）、同账号 Service Binding 或已登记的机器密钥认证，不指定供应商。公开调用方位于 `config/gateway-callers.json`，接入契约见 [docs/gateway-callers.md](docs/gateway-callers.md)。
 - **模型**配置在 `config/gateway-models.json`，每周自动与公开目录核对。

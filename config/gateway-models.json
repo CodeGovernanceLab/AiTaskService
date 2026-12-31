@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. Scenario names describe the kind of work, not an application. flagship_audit, flagship_second and flagship_third are three independent opinions: the best model of three vendors and no fallback, so one vendor never answers for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. summary writes short plain-language notes and translations; it may send private text to DeepSeek (Owner decision, 2026-12-22).",
+  "note": "Fixed model list. Update by hand through a PR (Owner approval). Hop prices are USD per million tokens. thinking_tokens is added to the caller's max_tokens, because these models spend output tokens on thinking. Scenario names describe the kind of work, not an application. flagship_audit, flagship_second and flagship_third are three independent opinions: the best model of three vendors and no fallback, so one vendor never answers for another. coding_agent has no fallback on purpose: autofix is optional and waits for the subscription to reset. summary writes short plain-language notes and translations; it may send private text to DeepSeek (Owner decision, 2026-12-22). transcript_index has no fallback on purpose: private transcripts go to this one vendor only (Owner decision, 2026-12-31).",
   "vendors": {
     "anthropic": {
       "api": "anthropic",
@@ -27,6 +27,11 @@
       "api": "openai",
       "base_url": "https://api.deepseek.com/v1",
       "key_env": "DEEPSEEK_API_KEY"
+    },
+    "siliconflow": {
+      "api": "openai",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "key_env": "SILICONFLOW_API_KEY"
     }
   },
   "scenarios": {
@@ -170,6 +175,16 @@
         "thinking_tokens": 8192,
         "timeout_ms": 85000,
         "capabilities": ["text", "vision", "json", "tools"]
+      }
+    },
+    "transcript_index": {
+      "capabilities": ["text", "json"],
+      "primary": {
+        "vendor": "siliconflow",
+        "model": "Qwen/Qwen2.5-7B-Instruct",
+        "price_in": 0,
+        "price_out": 0,
+        "capabilities": ["text", "json"]
       }
     },
     "coding_agent": {

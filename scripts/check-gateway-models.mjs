@@ -13,7 +13,7 @@ const CATALOG_URL='https://models.dev/api.json';
 // Public list that carries the Artificial Analysis intelligence index for many models.
 const SCORES_URL='https://openrouter.ai/api/v1/models';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const CATALOG_IDS={anthropic:'anthropic',openai:'openai',gemini:'google',opencode_go:'opencode-go',deepseek:'deepseek'};
+const CATALOG_IDS={anthropic:'anthropic',openai:'openai',gemini:'google',opencode_go:'opencode-go',deepseek:'deepseek',siliconflow:'siliconflow-cn'};
 // Reviewed and held back: glm-5.4 used about 6.7x the Go usage meter of glm-5.3 in PR review.
 const HELD_BACK=new Set(['glm-5.4']);
 
