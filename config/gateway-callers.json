@@ -165,6 +165,7 @@
         "secret_env": "LEGAL_ADVISOR_GATEWAY_SECRET"
       },
       "scenarios": [
+        "captcha",
         "vision",
         "cheap_text"
       ],

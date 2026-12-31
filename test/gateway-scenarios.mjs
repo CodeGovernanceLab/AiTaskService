@@ -197,6 +197,41 @@ test('transcript_index: only its own vendor sees the text, also when it is down'
   assert.ok(down.calls.every(c=>new URL(c.url).hostname==='api.siliconflow.cn'));
 });
 
+test('captcha: the free quota first, the paid key after it, also when the monthly budget is used up',async()=>{
+  const registryJson=registryWith();
+  registryJson.callers[0].scenarios=['captcha'];
+  const env={...ENV,GEMINI_FREE_API_KEY:'free-synthetic'},messages=parts(textPart('read it'),png);
+  const ask=(h,e=env)=>h.gw.fetch(chatReq({...msg,model:'captcha',messages}),e,BINDING);
+  const keys=h=>h.calls.map(c=>c.init.headers.authorization);
+  const paid=`Bearer ${ENV.GEMINI_API_KEY}`,free='Bearer free-synthetic';
+  const isFree=init=>init.headers.authorization===free;
+
+  const up=harness({registryJson,fetchImpl:async()=>ok()});
+  assert.equal((await ask(up)).headers.get('x-gateway-vendor'),'gemini_free');
+  assert.deepEqual(keys(up),[free]);
+
+  // Quota used up: this call and the next one use the paid key, and only the first asks the free one.
+  const full=harness({registryJson,fetchImpl:async(url,init)=>isFree(init)?new Response('{"error":{"message":"quota"}}',{status:429}):ok()});
+  for(let i=0;i<2;i++)assert.equal((await ask(full)).headers.get('x-gateway-vendor'),'gemini');
+  assert.deepEqual(keys(full),[free,paid,paid]);
+
+  // Before the free key is stored, the paid one answers.
+  const unset=harness({registryJson,fetchImpl:async()=>ok()});
+  assert.equal((await ask(unset,ENV)).status,200);
+  assert.deepEqual(keys(unset),[paid]);
+
+  const poor=clone(registryJson);poor.callers[0].limits.monthly_cost_usd=0.000001;
+  const spent=harness({registryJson:poor,fetchImpl:async()=>ok()});
+  assert.equal((await ask(spent)).status,200);
+  assert.deepEqual(keys(spent),[free]);
+});
+
+test('registry: the free Google key serves captcha only',async()=>{
+  const models=clone(MODELS);
+  models.scenarios.vision.fallback={...models.scenarios.captcha.primary};
+  await assert.rejects(loadRegistry({registry:registryWith(),schema:SCHEMA,models}),RegistryError);
+});
+
 test('coding_agent: an exhausted subscription is reported as rate limited and costs nothing elsewhere',async()=>{
   const registryJson=registryWith();
   registryJson.callers[0].scenarios=['coding_agent'];
