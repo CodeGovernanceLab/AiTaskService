@@ -394,7 +394,7 @@ test('gateway: a vendor that is down is skipped for two minutes; preflight stays
 });
 
 test('registry: validate both hops, even on unused scenarios',async()=>{
-  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','flagship_second','flagship_third','quality_text','review','summary','vision']);
+  assert.deepEqual(Object.keys(MODELS.scenarios).sort(),['cheap_text','coding_agent','flagship_audit','flagship_second','flagship_third','quality_text','review','summary','transcript_index','vision']);
   assert.deepEqual(REAL.callers[0].scenarios,['cheap_text','quality_text']);
   assert.equal(MODELS.vendors.opencode_go.key_env,'OPENCODE_API_KEY');
   assert.equal(MODELS.vendors.deepseek.key_env,'DEEPSEEK_API_KEY');
@@ -409,6 +409,7 @@ test('registry: validate both hops, even on unused scenarios',async()=>{
   // Only summary may reach DeepSeek.
   assert.deepEqual(Object.entries(MODELS.scenarios).filter(([,r])=>[r.primary,r.fallback].some(h=>h?.vendor==='deepseek')).map(([n])=>n),['summary']);
   assert.equal(MODELS.scenarios.coding_agent.fallback,undefined);
+  assert.equal(MODELS.scenarios.transcript_index.fallback,undefined);
   for(const mutate of [
     m=>{delete m.scenarios.vision.primary;},
     m=>{delete m.scenarios.review.fallback.capabilities;},
