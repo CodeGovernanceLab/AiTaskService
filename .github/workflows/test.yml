@@ -17,6 +17,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Structural checks
+        if: github.event_name == 'pull_request'
+        uses: CodeGovernanceLab/PrGovernance/pr-governance@c8d33634638b820c300cf849b74077dc4efd3fb3
+        with:
+          mode: ratchet
       - name: Scan added commits
         uses: CodeGovernanceLab/PrGovernance/pr-governance@aecb44632375f1599463a0895ff037fa3420edb8 # v3.14.0
         with:
