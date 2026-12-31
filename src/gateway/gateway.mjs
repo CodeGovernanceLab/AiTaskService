@@ -100,14 +100,17 @@ async function quota({entry,scope},{models,ledgerFor,now,log}){
   });
 }
 
-// Cost per caller for the weekly report. Only a caller registered with `usage_report` may read it.
+// Cost per caller, for the weekly report and the router's allowance warning.
+// Only a caller registered with `usage_report` may read it.
 async function weeklyUsage({entry},reg,{ledgerFor,now,log}){
   if(entry.usage_report!==true){
     log({event:'usage',caller:entry.id,status:403,error_type:'policy_denied'});
     return err(403,'policy_denied');
   }
   const at=now(),day=i=>new Date(at-i*86400000).toISOString().slice(0,10),callers=[];
-  for(const c of reg.all.filter(c=>c.managed))callers.push({caller:c.id,...await ledgerFor(c.id).exportWeek(at)});
+  for(const c of reg.all.filter(c=>c.managed)){
+    callers.push({caller:c.id,...await ledgerFor(c.id).exportWeek(at),month_limit_usd:c.limits.monthly_cost_usd});
+  }
   const total=key=>callers.reduce((sum,c)=>sum+c[key],0);
   log({event:'usage',caller:entry.id,status:200});
   return reply(200,{from:day(7),to:day(1),total_usd:total('cost_usd'),previous_total_usd:total('previous_cost_usd'),callers});
