@@ -49,7 +49,7 @@ test('GET /v1/usage: only the registered reader, cost per caller',async()=>{
   assert.deepEqual([row.month_cost_usd,row.month_limit_usd],[row.cost_usd,3]);
   assert.equal(body.total_usd,row.cost_usd);
   assert.equal(body.previous_total_usd,0);
-  assert.equal((await usage(h.gw,null,{binding:'AGENTOPS_ROUTER'})).status,200);
+  assert.equal((await usage(h.gw,await tokenFor('agentops-ai-allowance',['summary']))).status,200);
   assert.equal((await usage(h.gw,null,BINDING)).status,403);
   assert.equal((await usage(h.gw,await tokenFor('photostory-processor',['vision']))).status,403);
   assert.equal((await usage(h.gw,null)).status,401);

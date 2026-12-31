@@ -29,9 +29,6 @@ const gateway=env=>cached??=gatewayFor(env);
 export class QslTelegramAssistant extends WorkerEntrypoint{
   fetch(request){return gateway(this.env).fetch(request,this.env,{binding:'QSL_TELEGRAM_ASSISTANT'});}
 }
-export class AgentopsRouter extends WorkerEntrypoint{
-  fetch(request){return gateway(this.env).fetch(request,this.env,{binding:'AGENTOPS_ROUTER'});}
-}
 export default {
   fetch(request,env){return gateway(env).fetch(request,env,null);},
   async scheduled(_c,env){

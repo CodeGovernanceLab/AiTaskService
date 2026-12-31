@@ -100,7 +100,7 @@ async function quota({entry,scope},{models,ledgerFor,now,log}){
   });
 }
 
-// Cost per caller, for the weekly report and the router's allowance warning.
+// Cost per caller, for the weekly report and the allowance warning.
 // Only a caller registered with `usage_report` may read it.
 async function weeklyUsage({entry},reg,{ledgerFor,now,log}){
   if(entry.usage_report!==true){
